@@ -146,8 +146,8 @@ const STORE_KEY = 'meu_financeiro_v1';
 const uid = () => Math.random().toString(36).slice(2,9);
 const todayISO = () => new Date().toISOString().slice(0,10);
 
-// Categorias padrão (reutilizadas em lançamentos e orçamento)
-const CATS = ['Alimentação','Transporte','Moradia','Lazer','Saúde','Educação','Renda extra','Assinaturas','Outros'];
+// Categorias padrão (reutilizadas em lançamentos, assinaturas, cartão e orçamento)
+const CATS = ['Alimentação','Transporte','Carro','Moradia','Saúde e Higiene','Lazer','Estudos','Planos de IA','Investimentos','Assinaturas','Renda extra','Outros'];
 
 // Escapa texto digitado pelo usuário antes de injetar no HTML (evita quebra de layout / caracteres < & ")
 function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
@@ -189,7 +189,7 @@ function seed(){
       {id:uid(), date:d(5),  type:'saida',  desc:'Combustível',         cat:'Transporte',  amount:210,  cur:'BRL'},
       {id:uid(), date:d(7),  type:'entrada',desc:'Freela design',       cat:'Renda extra', amount:800,  cur:'BRL'},
       {id:uid(), date:d(9),  type:'saida',  desc:'Jantar amigos',       cat:'Lazer',       amount:120,  cur:'BRL'},
-      {id:uid(), date:d(12), type:'saida',  desc:'Livro (Amazon US)',   cat:'Educação',    amount:18,   cur:'USD'},
+      {id:uid(), date:d(12), type:'saida',  desc:'Livro (Amazon US)',   cat:'Estudos',     amount:18,   cur:'USD'},
     ],
     // RENDAS RECORRENTES (mesada, salário...)
     income:[
@@ -198,10 +198,11 @@ function seed(){
     ],
     // ASSINATURAS
     subs:[
-      {id:uid(), name:'Netflix',       amount:44.90, cur:'BRL', freq:'mensal',     next:d(15), active:true},
-      {id:uid(), name:'Spotify',       amount:21.90, cur:'BRL', freq:'mensal',     next:d(20), active:true},
-      {id:uid(), name:'iCloud',        amount:0.99,  cur:'USD', freq:'mensal',     next:d(2),  active:true},
-      {id:uid(), name:'Amazon Prime',  amount:119,   cur:'BRL', freq:'anual',      next:d(28), active:true},
+      {id:uid(), name:'Netflix',       amount:44.90, cur:'BRL', freq:'mensal',     next:d(15), active:true, cat:'Lazer'},
+      {id:uid(), name:'Spotify',       amount:21.90, cur:'BRL', freq:'mensal',     next:d(20), active:true, cat:'Lazer'},
+      {id:uid(), name:'ChatGPT Plus',  amount:20,    cur:'USD', freq:'mensal',     next:d(6),  active:true, cat:'Planos de IA'},
+      {id:uid(), name:'iCloud',        amount:0.99,  cur:'USD', freq:'mensal',     next:d(2),  active:true, cat:'Assinaturas'},
+      {id:uid(), name:'Amazon Prime',  amount:119,   cur:'BRL', freq:'anual',      next:d(28), active:true, cat:'Lazer'},
     ],
     // CARTÕES (closeDay = dia que a fatura fecha; dueDay = dia de vencimento)
     cards:[
@@ -210,9 +211,9 @@ function seed(){
     ],
     // COMPRAS PARCELADAS (geram parcelas)
     purchases:[
-      {id:uid(), cardId:'card1', desc:'Celular novo',   total:3600, n:12, start:new Date(y, new Date().getMonth()-2, 10).toISOString().slice(0,10), cur:'BRL'},
-      {id:uid(), cardId:'card2', desc:'Notebook',       total:4800, n:10, start:d(1), cur:'BRL'},
-      {id:uid(), cardId:'card1', desc:'Fone bluetooth',  total:600,  n:6,  start:d(1), cur:'BRL'},
+      {id:uid(), cardId:'card1', desc:'Celular novo',   total:3600, n:12, start:new Date(y, new Date().getMonth()-2, 10).toISOString().slice(0,10), cur:'BRL', cat:'Outros'},
+      {id:uid(), cardId:'card2', desc:'Notebook',       total:4800, n:10, start:d(1), cur:'BRL', cat:'Estudos'},
+      {id:uid(), cardId:'card1', desc:'Fone bluetooth',  total:600,  n:6,  start:d(1), cur:'BRL', cat:'Lazer'},
     ],
     // CARTEIRA DE INVESTIMENTOS
     assets:[
@@ -258,7 +259,7 @@ function installmentsOf(p){
   const arr = [];
   for(let i=0;i<p.n;i++){
     const due = new Date(start); due.setMonth(due.getMonth()+i);
-    arr.push({idx:i+1, of:p.n, amount:per, due: due.toISOString().slice(0,10), desc:p.desc, cardId:p.cardId, cur:p.cur, purchaseId:p.id});
+    arr.push({idx:i+1, of:p.n, amount:per, due: due.toISOString().slice(0,10), desc:p.desc, cardId:p.cardId, cur:p.cur, purchaseId:p.id, cat:p.cat});
   }
   return arr;
 }
@@ -349,8 +350,8 @@ function categorySpending(ref, cur){
   const map={};
   const add=(cat,v)=>{ const k=cat||'Outros'; map[k]=(map[k]||0)+v; };
   DB.tx.forEach(t=>{ if(t.type==='saida' && t.cur===cur && inMonth(t.date,ref)) add(t.cat, t.amount); });
-  DB.subs.forEach(s=>{ if(s.active && s.cur===cur && subChargesInMonth(s,ref)) add('Assinaturas', s.amount); });
-  installmentsInMonth(ref).forEach(p=>{ if(p.cur===cur) add('Cartão/Parcelas', p.amount); });
+  DB.subs.forEach(s=>{ if(s.active && s.cur===cur && subChargesInMonth(s,ref)) add(s.cat||'Assinaturas', s.amount); });
+  installmentsInMonth(ref).forEach(p=>{ if(p.cur===cur) add(p.cat||'Cartão/Parcelas', p.amount); });
   return map;
 }
 
@@ -734,7 +735,8 @@ function renderOrcamento(){
 }
 function editBudget(id){
   const b = id ? (DB.budgets||[]).find(x=>x.id===id) : {cur:DB.settings.baseCurrency, cat:''};
-  const cats = [...new Set([...CATS,'Cartão/Parcelas', ...(DB.budgets||[]).map(x=>x.cat)])];
+  const used = [...DB.tx.map(t=>t.cat), ...DB.subs.map(s=>s.cat), ...DB.purchases.map(p=>p.cat), ...(DB.budgets||[]).map(b=>b.cat)].filter(Boolean);
+  const cats = [...new Set([...CATS, ...used])];
   openModal(`
     <div class="modal-head"><h3>${id?'Editar':'Nova'} meta de orçamento</h3><button class="icon-btn" onclick="closeModal()">✕</button></div>
     <div class="modal-body">
@@ -803,7 +805,7 @@ function renderRecorrentes(){
     </tr>`).join('') : `<tr><td colspan="6" class="empty">Cadastre sua mesada, salário e outras rendas fixas.</td></tr>`;
 
   const subRows = DB.subs.length ? DB.subs.map(s=>`<tr>
-      <td>${esc(s.name)}</td><td>${curTag(s.cur)} <span class="pill n">${esc(s.freq)}</span></td>
+      <td>${esc(s.name)}<div class="hint">${esc(s.cat||'—')}</div></td><td>${curTag(s.cur)} <span class="pill n">${esc(s.freq)}</span></td>
       <td class="t-right t-mono">${money(s.amount,s.cur)}</td>
       <td class="t-right t-mono">${money(monthlyEquiv(s),s.cur)}</td>
       <td class="t-right t-mono"><b>${money(annualEquiv(s),s.cur)}</b></td>
@@ -864,7 +866,12 @@ function editSub(id){
         <div class="field"><label>Moeda</label>${curSelect('sCur',s.cur)}</div>
         <div class="field"><label>Ciclo</label><select id="sFreq">${['mensal','trimestral','semestral','anual'].map(f=>`<option ${s.freq===f?'selected':''}>${f}</option>`).join('')}</select></div>
       </div>
-      <div class="field"><label>Próxima cobrança</label><input id="sNext" type="date" value="${s.next||todayISO()}"></div>
+      <div class="row2">
+        <div class="field"><label>Próxima cobrança</label><input id="sNext" type="date" value="${s.next||todayISO()}"></div>
+        <div class="field"><label>Categoria</label><input id="sCat" list="catListSub" value="${esc(s.cat||'')}" placeholder="Lazer, Planos de IA...">
+          <datalist id="catListSub">${CATS.map(c=>`<option value="${esc(c)}">`).join('')}</datalist>
+        </div>
+      </div>
       <label style="display:flex;gap:8px;align-items:center;font-size:14px"><input type="checkbox" id="sActive" ${s.active!==false?'checked':''}> Ativa</label>
       <div class="hint">O custo anualizado é calculado automaticamente conforme o ciclo.</div>
     </div>
@@ -872,7 +879,7 @@ function editSub(id){
   `);
 }
 function saveSub(id){
-  const o = {name:val('sName'), amount:+val('sAmt'), cur:val('sCur'), freq:val('sFreq'), next:val('sNext'), active:document.getElementById('sActive').checked};
+  const o = {name:val('sName'), amount:+val('sAmt'), cur:val('sCur'), freq:val('sFreq'), next:val('sNext'), cat:val('sCat'), active:document.getElementById('sActive').checked};
   if(!o.name||!o.amount){ toast('Preencha serviço e valor.'); return; }
   if(id) Object.assign(DB.subs.find(x=>x.id===id),o); else { o.id=uid(); DB.subs.push(o); }
   save(); closeModal(); render(); toast('Assinatura salva.');
@@ -910,7 +917,7 @@ function renderCartoes(){
     const insts = installmentsOf(p);
     const paid = insts.filter(isInstPaid).length;
     return `<tr>
-      <td>${esc(p.desc)}</td>
+      <td>${esc(p.desc)}<div class="hint">${esc(p.cat||'—')}</div></td>
       <td>${card?esc(card.name):'—'}</td>
       <td class="t-right t-mono">${money(p.total,p.cur)}</td>
       <td class="t-right">${p.n}x de ${money(p.total/p.n,p.cur)}</td>
@@ -1000,7 +1007,7 @@ function openFatura(cardId, key){
   const rows = insts.map(i=>{ const k=instKey(i), p=isInstPaid(i);
     return `<label style="display:flex;align-items:center;gap:11px;padding:10px 2px;border-bottom:1px solid var(--line)">
       <input type="checkbox" ${p?'checked':''} onchange="toggleInstMark('${cardId}','${key}','${k}')">
-      <span style="flex:1">${esc(i.desc)} <span class="hint">parcela ${i.idx}/${i.of}</span></span>
+      <span style="flex:1">${esc(i.desc)} <span class="hint">parcela ${i.idx}/${i.of}${i.cat?' · '+esc(i.cat):''}</span></span>
       <span class="t-mono ${p?'muted':''}" style="${p?'text-decoration:line-through':''}">${money(i.amount,i.cur)}</span>
     </label>`;
   }).join('') || '<div class="empty">Sem parcelas nesta fatura.</div>';
@@ -1051,7 +1058,12 @@ function editPur(id){
         <div class="field"><label>Nº de parcelas</label><input id="pN" type="number" min="1" max="99" value="${p.n||1}" oninput="pPreview()"></div>
         <div class="field"><label>1ª parcela</label><input id="pStart" type="date" value="${p.start||todayISO()}"></div>
       </div>
-      <div class="field"><label>Moeda</label>${curSelect('pCur',p.cur)}</div>
+      <div class="row2">
+        <div class="field"><label>Moeda</label>${curSelect('pCur',p.cur)}</div>
+        <div class="field"><label>Categoria</label><input id="pCat" list="catListPur" value="${esc(p.cat||'')}" placeholder="Estudos, Carro...">
+          <datalist id="catListPur">${CATS.map(c=>`<option value="${esc(c)}">`).join('')}</datalist>
+        </div>
+      </div>
       <div class="hint" id="pPrev"></div>
     </div>
     <div class="modal-foot">${id?`<button class="btn danger" onclick="delPur('${id}')">Excluir</button>`:''}<button class="btn" onclick="closeModal()">Cancelar</button><button class="btn primary" onclick="savePur('${id||''}')">Salvar</button></div>
@@ -1063,7 +1075,7 @@ function pPreview(){
   const el=document.getElementById('pPrev'); if(el) el.innerHTML = t? `Gera <b>${n}</b> parcelas de <b>${money(t/n,cur)}</b> (as parcelas futuras entram na projeção automaticamente).`:'';
 }
 function savePur(id){
-  const o={desc:val('pDesc'),cardId:val('pCard'),total:+val('pTotal'),n:+val('pN')||1,start:val('pStart'),cur:val('pCur')};
+  const o={desc:val('pDesc'),cardId:val('pCard'),total:+val('pTotal'),n:+val('pN')||1,start:val('pStart'),cur:val('pCur'),cat:val('pCat')};
   if(!o.desc||!o.total){toast('Preencha descrição e valor total.');return;}
   if(id) Object.assign(DB.purchases.find(x=>x.id===id),o); else { o.id=uid(); DB.purchases.push(o); }
   save(); closeModal(); render(); toast('Compra parcelada salva.');
