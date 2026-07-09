@@ -108,6 +108,8 @@
   .legend{display:flex;gap:14px;flex-wrap:wrap;font-size:12.5px;color:var(--muted);margin-top:10px}
   .legend i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:5px;vertical-align:middle}
   .sub-note{font-size:12px;color:var(--muted);margin-top:2px}
+  .muted{color:var(--muted)}
+  .dotc{display:inline-block;width:9px;height:9px;border-radius:3px;margin-right:7px;vertical-align:middle}
 </style>
 </head>
 <body>
@@ -117,6 +119,7 @@
     <nav class="nav" id="nav">
       <button data-view="painel" class="active"><span class="ic">▤</span><span class="txt">Painel</span></button>
       <button data-view="lancamentos"><span class="ic">↹</span><span class="txt">Lançamentos</span></button>
+      <button data-view="orcamento"><span class="ic">◎</span><span class="txt">Orçamento</span></button>
       <button data-view="recorrentes"><span class="ic">↻</span><span class="txt">Recorrentes</span></button>
       <button data-view="cartoes"><span class="ic">▭</span><span class="txt">Cartões & Parcelas</span></button>
       <button data-view="investimentos"><span class="ic">◆</span><span class="txt">Investimentos</span></button>
@@ -141,6 +144,12 @@
 const STORE_KEY = 'meu_financeiro_v1';
 const uid = () => Math.random().toString(36).slice(2,9);
 const todayISO = () => new Date().toISOString().slice(0,10);
+
+// Categorias padrão (reutilizadas em lançamentos e orçamento)
+const CATS = ['Alimentação','Transporte','Moradia','Lazer','Saúde','Educação','Renda extra','Assinaturas','Outros'];
+
+// Escapa texto digitado pelo usuário antes de injetar no HTML (evita quebra de layout / caracteres < & ")
+function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
 
 /* ---------- Estado ---------- */
 let DB = null;
@@ -200,7 +209,7 @@ function seed(){
     ],
     // COMPRAS PARCELADAS (geram parcelas)
     purchases:[
-      {id:uid(), cardId:'card1', desc:'Celular novo',   total:3600, n:12, start:`${y}-${String(new Date().getMonth()).padStart(2,'0')||'01'}-10`, cur:'BRL'},
+      {id:uid(), cardId:'card1', desc:'Celular novo',   total:3600, n:12, start:new Date(y, new Date().getMonth()-2, 10).toISOString().slice(0,10), cur:'BRL'},
       {id:uid(), cardId:'card2', desc:'Notebook',       total:4800, n:10, start:d(1), cur:'BRL'},
       {id:uid(), cardId:'card1', desc:'Fone bluetooth',  total:600,  n:6,  start:d(1), cur:'BRL'},
     ],
@@ -217,6 +226,12 @@ function seed(){
       {id:uid(), assetId:'a2', date:d(8),  amount:15.0, cur:'BRL', reinvested:true,  reQty:1.5, rePrice:10.30},
       {id:uid(), assetId:'a3', date:d(8),  amount:22.0, cur:'BRL', reinvested:false},
       {id:uid(), assetId:'a4', date:d(11), amount:1.2,  cur:'USD', reinvested:false},
+    ],
+    // METAS DE ORÇAMENTO (limite de gasto por categoria/moeda)
+    budgets:[
+      {id:uid(), cat:'Alimentação', amount:900, cur:'BRL'},
+      {id:uid(), cat:'Transporte',  amount:400, cur:'BRL'},
+      {id:uid(), cat:'Lazer',       amount:300, cur:'BRL'},
     ],
   };
 }
@@ -325,6 +340,26 @@ function dividendsInMonth(ref){
   return byCur;
 }
 
+// Gasto por categoria no mês, para uma moeda -> { categoria: valor }
+// Considera saídas avulsas, assinaturas ativas do mês e parcelas de cartão.
+function categorySpending(ref, cur){
+  const map={};
+  const add=(cat,v)=>{ const k=cat||'Outros'; map[k]=(map[k]||0)+v; };
+  DB.tx.forEach(t=>{ if(t.type==='saida' && t.cur===cur && inMonth(t.date,ref)) add(t.cat, t.amount); });
+  DB.subs.forEach(s=>{ if(s.active && s.cur===cur && subChargesInMonth(s,ref)) add('Assinaturas', s.amount); });
+  installmentsInMonth(ref).forEach(p=>{ if(p.cur===cur) add('Cartão/Parcelas', p.amount); });
+  return map;
+}
+
+// Status das metas de orçamento no mês -> [{cat, cur, limit, spent, pct, over}]
+function budgetStatus(ref){
+  return (DB.budgets||[]).map(b=>{
+    const spent = categorySpending(ref, b.cur)[b.cat] || 0;
+    const pct = b.amount>0 ? spent/b.amount*100 : 0;
+    return { id:b.id, cat:b.cat, cur:b.cur, limit:b.amount, spent, pct, over: spent>b.amount };
+  }).sort((a,b)=> b.pct-a.pct);
+}
+
 // Evolução patrimonial (custo) mês a mês, por moeda — baseada em datas de aquisição + reinvestimentos
 function patrimonyEvolution(currency){
   // pega o mês mais antigo entre ativos e reinvestimentos
@@ -360,6 +395,7 @@ function toast(msg){ const t=document.getElementById('toast'); t.textContent=msg
 function openModal(html){ modal.innerHTML=html; overlay.classList.add('open'); }
 function closeModal(){ overlay.classList.remove('open'); modal.innerHTML=''; }
 overlay.addEventListener('click', e=>{ if(e.target===overlay) closeModal(); });
+document.addEventListener('keydown', e=>{ if(e.key==='Escape' && overlay.classList.contains('open')) closeModal(); });
 
 document.getElementById('nav').addEventListener('click', e=>{
   const b = e.target.closest('button'); if(!b) return;
@@ -385,6 +421,7 @@ function curTag(c){ return `<span class="pill ${c==='BRL'?'b':(c==='USD'?'p':'n'
 function render(){
   if(VIEW==='painel') return renderPainel();
   if(VIEW==='lancamentos') return renderLancamentos();
+  if(VIEW==='orcamento') return renderOrcamento();
   if(VIEW==='recorrentes') return renderRecorrentes();
   if(VIEW==='cartoes') return renderCartoes();
   if(VIEW==='investimentos') return renderInvestimentos();
@@ -439,6 +476,25 @@ function renderPainel(){
   const instProj = installmentProjection(6);
   const projCols = curs;
 
+  // Gastos por categoria (moeda principal) e resumo de orçamento
+  const baseCur = DB.settings.baseCurrency;
+  const spend = categorySpending(CUR, baseCur);
+  const spendPairs = Object.entries(spend).sort((a,b)=>b[1]-a[1]);
+  const spendTotal = spendPairs.reduce((s,[,v])=>s+v,0);
+  const bStatus = budgetStatus(CUR).filter(b=>b.cur===baseCur).slice(0,5);
+  const spendRows = spendPairs.length ? spendPairs.map(([cat,v],i)=>`<tr>
+      <td><span class="dotc" style="background:${catColor(cat,i)}"></span>${esc(cat)}</td>
+      <td class="t-right t-mono">${money(v,baseCur)}</td>
+      <td class="t-right hint">${spendTotal?Math.round(v/spendTotal*100):0}%</td>
+    </tr>`).join('') : `<tr><td colspan="3" class="empty">Sem gastos registrados neste mês.</td></tr>`;
+  const budgetTeaser = bStatus.length ? bStatus.map(b=>`<div style="margin-bottom:10px">
+      <div style="display:flex;justify-content:space-between;font-size:13px;margin-bottom:4px">
+        <span>${esc(b.cat)}</span>
+        <span class="${b.over?'neg':'muted'}">${money(b.spent,b.cur)} / ${money(b.limit,b.cur)}</span>
+      </div>
+      <div class="bar"><i style="width:${Math.min(100,Math.round(b.pct))}%;background:${b.over?'var(--red)':b.pct>80?'var(--amber)':'var(--green)'}"></i></div>
+    </div>`).join('') : `<div class="hint">Nenhuma meta definida. <a href="#" onclick="go('orcamento');return false">Criar orçamento →</a></div>`;
+
   main.innerHTML = `
     <div class="topbar">
       <div><h1>Painel</h1><div class="sub">Visão geral de ${MONTHS[CUR.getMonth()]} de ${CUR.getFullYear()}</div></div>
@@ -459,6 +515,20 @@ function renderPainel(){
       </div>
     </div>
 
+    <div class="two-col section">
+      <div class="card">
+        <div class="section-head"><h2>Gastos por categoria</h2><span class="sub-note">${MONTHS[CUR.getMonth()]} · ${baseCur}</span></div>
+        ${spendTotal ? `<div style="display:flex;gap:18px;align-items:center;flex-wrap:wrap">
+          <div style="width:170px;height:170px;flex-shrink:0"><canvas id="spendChart"></canvas></div>
+          <div style="flex:1;min-width:180px"><table><tbody>${spendRows}</tbody></table></div>
+        </div>` : `<div class="empty">Sem gastos registrados neste mês.</div>`}
+      </div>
+      <div class="card">
+        <div class="section-head"><h2>Orçamento do mês</h2><button class="btn sm" onclick="go('orcamento')">Gerenciar →</button></div>
+        ${budgetTeaser}
+      </div>
+    </div>
+
     <div class="section card">
       <div class="section-head"><h2>Compromisso anual (12 meses)</h2><span class="sub-note">Assinaturas + parcelas do ano</span></div>
       <div class="grid g-auto">
@@ -473,39 +543,152 @@ function renderPainel(){
       </div>
     </div>
   `;
+  drawSpendDonut(spendPairs);
+}
+const CAT_COLORS = ['#2563eb','#7c3aed','#16a34a','#d97706','#dc2626','#0891b2','#db2777','#65a30d','#9333ea','#0d9488'];
+function catColor(cat, i){ return CAT_COLORS[i % CAT_COLORS.length]; }
+let _spendChart;
+function drawSpendDonut(pairs){
+  if(typeof Chart==='undefined') return;
+  const ctx=document.getElementById('spendChart'); if(!ctx) return;
+  if(_spendChart) _spendChart.destroy();
+  _spendChart=new Chart(ctx,{type:'doughnut',
+    data:{labels:pairs.map(p=>p[0]),datasets:[{data:pairs.map(p=>p[1]),backgroundColor:pairs.map((p,i)=>catColor(p[0],i)),borderWidth:2,borderColor:'#fff'}]},
+    options:{responsive:true,maintainAspectRatio:false,cutout:'62%',plugins:{legend:{display:false}}}});
 }
 function go(v){ VIEW=v; document.querySelectorAll('#nav button').forEach(x=>x.classList.toggle('active', x.dataset.view===v)); render(); }
 function daysUntil(iso){ const d=new Date(iso+'T00:00:00'); const n=new Date(); n.setHours(0,0,0,0); return Math.max(0,Math.round((d-n)/86400000)); }
 function fmtDate(iso){ if(!iso) return '—'; const [y,m,d]=iso.split('-'); return `${d}/${m}/${y.slice(2)}`; }
 
 /* ---------- LANÇAMENTOS ---------- */
+let LANC_F = {q:'', type:'all', cat:'all'};
 function renderLancamentos(){
-  const list = DB.tx.filter(t=>inMonth(t.date,CUR)).sort((a,b)=>b.date.localeCompare(a.date));
-  const totals = {};
-  list.forEach(t=>{ totals[t.cur]=totals[t.cur]||{in:0,out:0}; if(t.type==='entrada')totals[t.cur].in+=t.amount; else totals[t.cur].out+=t.amount; });
-  const rows = list.length ? list.map(t=>`<tr>
-      <td>${fmtDate(t.date)}</td>
-      <td>${t.desc}</td>
-      <td><span class="pill n">${t.cat||'—'}</span></td>
-      <td>${curTag(t.cur)}</td>
-      <td class="t-right t-mono ${t.type==='entrada'?'pos':'neg'}">${t.type==='entrada'?'+':'−'} ${money(t.amount,t.cur)}</td>
-      <td class="t-right"><button class="icon-btn" onclick="editTx('${t.id}')">✎</button><button class="icon-btn" onclick="delTx('${t.id}')">🗑</button></td>
-    </tr>`).join('') : `<tr><td colspan="6" class="empty">Sem lançamentos avulsos neste mês. Clique em “Novo lançamento”.</td></tr>`;
-
+  // categorias presentes no mês, para o filtro
+  const monthCats = [...new Set(DB.tx.filter(t=>inMonth(t.date,CUR)).map(t=>t.cat||'Outros'))].sort();
   main.innerHTML = `
     <div class="topbar">
       <div><h1>Lançamentos</h1><div class="sub">Entradas e saídas avulsas do mês</div></div>
       <div style="display:flex;gap:10px;align-items:center">${monthNavHTML()}<button class="btn primary" onclick="editTx()">＋ Novo lançamento</button></div>
     </div>
-    <div class="grid g-auto" style="margin-bottom:16px">
-      ${Object.keys(totals).map(c=>`<div class="card kpi"><div class="label">Resultado avulso ${curTag(c)}</div><div class="val sm ${totals[c].in-totals[c].out>=0?'pos':'neg'}">${money(totals[c].in-totals[c].out,c)}</div><div class="foot"><span class="pos">+${money(totals[c].in,c)}</span> · <span class="neg">−${money(totals[c].out,c)}</span></div></div>`).join('') || ''}
+    <div class="grid g-auto" id="lancKpis" style="margin-bottom:16px"></div>
+    <div class="card">
+      <div class="section-head" style="margin-bottom:14px;gap:10px">
+        <input id="lancSearch" placeholder="🔎 Buscar por descrição ou categoria..." value="${esc(LANC_F.q)}"
+          oninput="LANC_F.q=this.value; fillLanc()"
+          style="flex:1;min-width:180px;padding:9px 12px;border:1px solid var(--line);border-radius:10px;font-size:14px;font-family:inherit">
+        <select onchange="LANC_F.cat=this.value; fillLanc()" style="padding:9px 12px;border:1px solid var(--line);border-radius:10px;font-size:14px;font-family:inherit;background:#fff">
+          <option value="all"${LANC_F.cat==='all'?' selected':''}>Todas as categorias</option>
+          ${monthCats.map(c=>`<option value="${esc(c)}"${LANC_F.cat===c?' selected':''}>${esc(c)}</option>`).join('')}
+        </select>
+        <div class="seg" id="lancType">
+          <button class="${LANC_F.type==='all'?'on':''}" data-v="all" onclick="lancSetType(this)">Tudo</button>
+          <button class="${LANC_F.type==='entrada'?'on':''}" data-v="entrada" onclick="lancSetType(this)">Entradas</button>
+          <button class="${LANC_F.type==='saida'?'on':''}" data-v="saida" onclick="lancSetType(this)">Saídas</button>
+        </div>
+      </div>
+      <table>
+        <thead><tr><th>Data</th><th>Descrição</th><th>Categoria</th><th>Moeda</th><th class="t-right">Valor</th><th></th></tr></thead>
+        <tbody id="lancBody"></tbody></table>
     </div>
-    <div class="card"><table>
-      <thead><tr><th>Data</th><th>Descrição</th><th>Categoria</th><th>Moeda</th><th class="t-right">Valor</th><th></th></tr></thead>
-      <tbody>${rows}</tbody></table></div>
     <div class="hint" style="margin-top:12px">Dica: mesada, salário e assinaturas ficam em <b>Recorrentes</b> — não precisa lançar aqui todo mês.</div>
   `;
+  fillLanc();
 }
+function lancSetType(b){ LANC_F.type=b.dataset.v; b.parentElement.querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===b)); fillLanc(); }
+function fillLanc(){
+  const q=(LANC_F.q||'').toLowerCase().trim();
+  let list = DB.tx.filter(t=> inMonth(t.date,CUR)
+    && (LANC_F.type==='all' || t.type===LANC_F.type)
+    && (LANC_F.cat==='all' || (t.cat||'Outros')===LANC_F.cat)
+    && (!q || (t.desc||'').toLowerCase().includes(q) || (t.cat||'').toLowerCase().includes(q)))
+    .sort((a,b)=>b.date.localeCompare(a.date));
+  const totals={};
+  list.forEach(t=>{ totals[t.cur]=totals[t.cur]||{in:0,out:0}; if(t.type==='entrada')totals[t.cur].in+=t.amount; else totals[t.cur].out+=t.amount; });
+  const kpis = Object.keys(totals).length ? Object.keys(totals).map(c=>`<div class="card kpi"><div class="label">Resultado ${curTag(c)}</div><div class="val sm ${totals[c].in-totals[c].out>=0?'pos':'neg'}">${money(totals[c].in-totals[c].out,c)}</div><div class="foot"><span class="pos">+${money(totals[c].in,c)}</span> · <span class="neg">−${money(totals[c].out,c)}</span></div></div>`).join('') : `<div class="card kpi"><div class="label">Resultado</div><div class="val sm">${money(0)}</div><div class="foot">Nenhum lançamento no filtro atual.</div></div>`;
+  const rows = list.length ? list.map(t=>`<tr>
+      <td>${fmtDate(t.date)}</td>
+      <td>${esc(t.desc)}</td>
+      <td><span class="pill n">${esc(t.cat||'—')}</span></td>
+      <td>${curTag(t.cur)}</td>
+      <td class="t-right t-mono ${t.type==='entrada'?'pos':'neg'}">${t.type==='entrada'?'+':'−'} ${money(t.amount,t.cur)}</td>
+      <td class="t-right"><button class="icon-btn" onclick="editTx('${t.id}')">✎</button><button class="icon-btn" onclick="delTx('${t.id}')">🗑</button></td>
+    </tr>`).join('') : `<tr><td colspan="6" class="empty">${DB.tx.some(t=>inMonth(t.date,CUR))?'Nenhum lançamento corresponde ao filtro.':'Sem lançamentos avulsos neste mês. Clique em “Novo lançamento”.'}</td></tr>`;
+  const kb=document.getElementById('lancKpis'); if(kb) kb.innerHTML=kpis;
+  const bb=document.getElementById('lancBody'); if(bb) bb.innerHTML=rows;
+}
+/* ---------- ORÇAMENTO ---------- */
+function renderOrcamento(){
+  const status = budgetStatus(CUR);
+  const curs = DB.settings.currencies;
+  // totais por moeda
+  const byCur = {};
+  status.forEach(b=>{ byCur[b.cur]=byCur[b.cur]||{limit:0,spent:0}; byCur[b.cur].limit+=b.limit; byCur[b.cur].spent+=b.spent; });
+
+  const summary = Object.keys(byCur).map(c=>{
+    const s=byCur[c]; const rest=s.limit-s.spent; const pct=s.limit?s.spent/s.limit*100:0;
+    return `<div class="card kpi">
+      <div class="label">Orçamento ${curTag(c)}</div>
+      <div class="val sm">${money(s.spent,c)} <span style="font-size:13px;color:var(--muted);font-weight:600">de ${money(s.limit,c)}</span></div>
+      <div class="foot ${rest>=0?'pos':'neg'}">${rest>=0?'Resta '+money(rest,c):'Estourou '+money(-rest,c)} · ${Math.round(pct)}%</div>
+    </div>`;
+  }).join('') || `<div class="card empty">Nenhuma meta cadastrada ainda.</div>`;
+
+  const rows = status.length ? status.map(b=>`<tr>
+      <td>${esc(b.cat)}</td>
+      <td>${curTag(b.cur)}</td>
+      <td class="t-right t-mono">${money(b.limit,b.cur)}</td>
+      <td class="t-right t-mono ${b.over?'neg':''}">${money(b.spent,b.cur)}</td>
+      <td class="t-right t-mono ${b.limit-b.spent>=0?'pos':'neg'}">${money(b.limit-b.spent,b.cur)}</td>
+      <td style="min-width:160px">
+        <div class="bar"><i style="width:${Math.min(100,Math.round(b.pct))}%;background:${b.over?'var(--red)':b.pct>80?'var(--amber)':'var(--green)'}"></i></div>
+        <div class="hint" style="margin-top:3px">${Math.round(b.pct)}%${b.over?' <span class="pill r">estourou</span>':b.pct>80?' <span class="pill a">atenção</span>':''}</div>
+      </td>
+      <td class="t-right"><button class="icon-btn" onclick="editBudget('${b.id}')">✎</button><button class="icon-btn" onclick="delBudget('${b.id}')">🗑</button></td>
+    </tr>`).join('') : `<tr><td colspan="7" class="empty">Nenhuma meta definida. Clique em “Nova meta” para começar.</td></tr>`;
+
+  main.innerHTML = `
+    <div class="topbar">
+      <div><h1>Orçamento</h1><div class="sub">Metas de gasto por categoria em ${MONTHS[CUR.getMonth()]} de ${CUR.getFullYear()}</div></div>
+      <div style="display:flex;gap:10px;align-items:center">${monthNavHTML()}<button class="btn primary" onclick="editBudget()">＋ Nova meta</button></div>
+    </div>
+    <div class="grid g-auto" style="margin-bottom:16px">${summary}</div>
+    <div class="card">
+      <table>
+        <thead><tr><th>Categoria</th><th>Moeda</th><th class="t-right">Meta</th><th class="t-right">Gasto</th><th class="t-right">Saldo</th><th>Progresso</th><th></th></tr></thead>
+        <tbody>${rows}</tbody></table>
+    </div>
+    <div class="hint" style="margin-top:12px">O gasto considera saídas avulsas, assinaturas do mês e parcelas de cartão (nas categorias <b>Assinaturas</b> e <b>Cartão/Parcelas</b>).</div>
+  `;
+}
+function editBudget(id){
+  const b = id ? (DB.budgets||[]).find(x=>x.id===id) : {cur:DB.settings.baseCurrency, cat:''};
+  const cats = [...new Set([...CATS,'Cartão/Parcelas', ...(DB.budgets||[]).map(x=>x.cat)])];
+  openModal(`
+    <div class="modal-head"><h3>${id?'Editar':'Nova'} meta de orçamento</h3><button class="icon-btn" onclick="closeModal()">✕</button></div>
+    <div class="modal-body">
+      <div class="field"><label>Categoria</label><input id="bCat" list="bCatList" value="${esc(b.cat||'')}" placeholder="Alimentação, Transporte...">
+        <datalist id="bCatList">${cats.map(c=>`<option value="${esc(c)}">`).join('')}</datalist>
+      </div>
+      <div class="row2">
+        <div class="field"><label>Limite mensal</label><input id="bAmt" type="number" step="0.01" value="${b.amount??''}"></div>
+        <div class="field"><label>Moeda</label>${curSelect('bCur',b.cur)}</div>
+      </div>
+      <div class="hint">A meta se repete todo mês. O progresso é calculado com os gastos do mês em foco.</div>
+    </div>
+    <div class="modal-foot">${id?`<button class="btn danger" onclick="delBudget('${id}')">Excluir</button>`:''}<button class="btn" onclick="closeModal()">Cancelar</button><button class="btn primary" onclick="saveBudget('${id||''}')">Salvar</button></div>
+  `);
+}
+function saveBudget(id){
+  const o = {cat:val('bCat'), amount:+val('bAmt'), cur:val('bCur')};
+  if(!o.cat||!o.amount){ toast('Preencha categoria e limite.'); return; }
+  if(!DB.budgets) DB.budgets=[];
+  const dup = DB.budgets.find(x=>x.cat===o.cat && x.cur===o.cur && x.id!==id);
+  if(dup){ toast('Já existe uma meta para essa categoria/moeda.'); return; }
+  if(id) Object.assign(DB.budgets.find(x=>x.id===id),o); else { o.id=uid(); DB.budgets.push(o); }
+  save(); closeModal(); render(); toast('Meta salva.');
+}
+function delBudget(id){ DB.budgets=(DB.budgets||[]).filter(x=>x.id!==id); save(); closeModal(); render(); toast('Meta excluída.'); }
+
 function editTx(id){
   const t = id ? DB.tx.find(x=>x.id===id) : {type:'saida', date: todayISO(), cur:DB.settings.baseCurrency};
   openModal(`
@@ -515,14 +698,14 @@ function editTx(id){
         <button class="${t.type==='entrada'?'on':''}" data-v="entrada" onclick="segPick(this)">Entrada</button>
         <button class="${t.type!=='entrada'?'on':''}" data-v="saida" onclick="segPick(this)">Saída</button>
       </div>
-      <div class="field"><label>Descrição</label><input id="txDesc" value="${t.desc||''}" placeholder="Ex: Mercado, Uber, Freela..."></div>
+      <div class="field"><label>Descrição</label><input id="txDesc" value="${esc(t.desc||'')}" placeholder="Ex: Mercado, Uber, Freela..."></div>
       <div class="row3">
         <div class="field"><label>Valor</label><input id="txAmt" type="number" step="0.01" value="${t.amount??''}"></div>
         <div class="field"><label>Moeda</label>${curSelect('txCur',t.cur)}</div>
         <div class="field"><label>Data</label><input id="txDate" type="date" value="${t.date||todayISO()}"></div>
       </div>
-      <div class="field"><label>Categoria</label><input id="txCat" list="catList" value="${t.cat||''}" placeholder="Alimentação, Transporte...">
-        <datalist id="catList">${['Alimentação','Transporte','Moradia','Lazer','Saúde','Educação','Renda extra','Assinaturas','Outros'].map(c=>`<option value="${c}">`).join('')}</datalist>
+      <div class="field"><label>Categoria</label><input id="txCat" list="catList" value="${esc(t.cat||'')}" placeholder="Alimentação, Transporte...">
+        <datalist id="catList">${CATS.map(c=>`<option value="${esc(c)}">`).join('')}</datalist>
       </div>
     </div>
     <div class="modal-foot">${id?`<button class="btn danger" onclick="delTx('${id}')">Excluir</button>`:''}<button class="btn" onclick="closeModal()">Cancelar</button><button class="btn primary" onclick="saveTx('${id||''}')">Salvar</button></div>
@@ -541,14 +724,14 @@ function delTx(id){ DB.tx = DB.tx.filter(x=>x.id!==id); save(); closeModal(); re
 /* ---------- RECORRENTES ---------- */
 function renderRecorrentes(){
   const incRows = DB.income.length ? DB.income.map(r=>`<tr>
-      <td>${r.desc}</td><td>${curTag(r.cur)}</td><td>dia ${r.day||'—'}</td>
+      <td>${esc(r.desc)}</td><td>${curTag(r.cur)}</td><td>dia ${r.day||'—'}</td>
       <td class="t-right t-mono pos">${money(r.amount,r.cur)}</td>
       <td>${r.active?'<span class="pill g">ativo</span>':'<span class="pill n">pausado</span>'}</td>
       <td class="t-right"><button class="icon-btn" onclick="editInc('${r.id}')">✎</button><button class="icon-btn" onclick="delInc('${r.id}')">🗑</button></td>
     </tr>`).join('') : `<tr><td colspan="6" class="empty">Cadastre sua mesada, salário e outras rendas fixas.</td></tr>`;
 
   const subRows = DB.subs.length ? DB.subs.map(s=>`<tr>
-      <td>${s.name}</td><td>${curTag(s.cur)} <span class="pill n">${s.freq}</span></td>
+      <td>${esc(s.name)}</td><td>${curTag(s.cur)} <span class="pill n">${esc(s.freq)}</span></td>
       <td class="t-right t-mono">${money(s.amount,s.cur)}</td>
       <td class="t-right t-mono">${money(monthlyEquiv(s),s.cur)}</td>
       <td class="t-right t-mono"><b>${money(annualEquiv(s),s.cur)}</b></td>
@@ -579,7 +762,7 @@ function editInc(id){
   openModal(`
     <div class="modal-head"><h3>${id?'Editar':'Nova'} renda fixa</h3><button class="icon-btn" onclick="closeModal()">✕</button></div>
     <div class="modal-body">
-      <div class="field"><label>Descrição</label><input id="inDesc" value="${r.desc||''}" placeholder="Mesada, Salário..."></div>
+      <div class="field"><label>Descrição</label><input id="inDesc" value="${esc(r.desc||'')}" placeholder="Mesada, Salário..."></div>
       <div class="row3">
         <div class="field"><label>Valor</label><input id="inAmt" type="number" step="0.01" value="${r.amount??''}"></div>
         <div class="field"><label>Moeda</label>${curSelect('inCur',r.cur)}</div>
@@ -603,7 +786,7 @@ function editSub(id){
   openModal(`
     <div class="modal-head"><h3>${id?'Editar':'Nova'} assinatura</h3><button class="icon-btn" onclick="closeModal()">✕</button></div>
     <div class="modal-body">
-      <div class="field"><label>Serviço</label><input id="sName" value="${s.name||''}" placeholder="Netflix, Spotify..."></div>
+      <div class="field"><label>Serviço</label><input id="sName" value="${esc(s.name||'')}" placeholder="Netflix, Spotify..."></div>
       <div class="row3">
         <div class="field"><label>Valor</label><input id="sAmt" type="number" step="0.01" value="${s.amount??''}"></div>
         <div class="field"><label>Moeda</label>${curSelect('sCur',s.cur)}</div>
@@ -637,7 +820,7 @@ function renderCartoes(){
     const usePct = c.limit? Math.min(100, Math.round(openAmt/c.limit*100)) : 0;
     return `<div class="card">
       <div style="display:flex;justify-content:space-between;align-items:start">
-        <div><h3>${c.name}</h3><div class="hint">${curTag(c.cur)} · limite ${money(c.limit,c.cur)}</div></div>
+        <div><h3>${esc(c.name)}</h3><div class="hint">${curTag(c.cur)} · limite ${money(c.limit,c.cur)}</div></div>
         <div><button class="icon-btn" onclick="editCard('${c.id}')">✎</button><button class="icon-btn" onclick="delCard('${c.id}')">🗑</button></div>
       </div>
       <div style="margin-top:14px" class="kpi"><div class="label">Parcelas deste mês</div><div class="val sm">${money(thisMonth,c.cur)}</div></div>
@@ -652,8 +835,8 @@ function renderCartoes(){
     const insts = installmentsOf(p);
     const paid = insts.filter(i=> i.due < todayISO().slice(0,7)+'-01').length;
     return `<tr>
-      <td>${p.desc}</td>
-      <td>${card?card.name:'—'}</td>
+      <td>${esc(p.desc)}</td>
+      <td>${card?esc(card.name):'—'}</td>
       <td class="t-right t-mono">${money(p.total,p.cur)}</td>
       <td class="t-right">${p.n}x de ${money(p.total/p.n,p.cur)}</td>
       <td>${fmtDate(p.start)}</td>
@@ -698,7 +881,7 @@ function editCard(id){
   openModal(`
     <div class="modal-head"><h3>${id?'Editar':'Novo'} cartão</h3><button class="icon-btn" onclick="closeModal()">✕</button></div>
     <div class="modal-body">
-      <div class="field"><label>Nome</label><input id="cName" value="${c.name||''}" placeholder="Nubank, Inter..."></div>
+      <div class="field"><label>Nome</label><input id="cName" value="${esc(c.name||'')}" placeholder="Nubank, Inter..."></div>
       <div class="row2"><div class="field"><label>Moeda</label>${curSelect('cCur',c.cur)}</div><div class="field"><label>Limite</label><input id="cLimit" type="number" step="0.01" value="${c.limit||''}"></div></div>
     </div>
     <div class="modal-foot">${id?`<button class="btn danger" onclick="delCard('${id}')">Excluir</button>`:''}<button class="btn" onclick="closeModal()">Cancelar</button><button class="btn primary" onclick="saveCard('${id||''}')">Salvar</button></div>
@@ -719,8 +902,8 @@ function editPur(id){
   openModal(`
     <div class="modal-head"><h3>${id?'Editar':'Nova'} compra parcelada</h3><button class="icon-btn" onclick="closeModal()">✕</button></div>
     <div class="modal-body">
-      <div class="field"><label>Descrição</label><input id="pDesc" value="${p.desc||''}" placeholder="Celular, Notebook..."></div>
-      <div class="field"><label>Cartão</label><select id="pCard">${DB.cards.map(c=>`<option value="${c.id}" ${p.cardId===c.id?'selected':''}>${c.name}</option>`).join('')}</select></div>
+      <div class="field"><label>Descrição</label><input id="pDesc" value="${esc(p.desc||'')}" placeholder="Celular, Notebook..."></div>
+      <div class="field"><label>Cartão</label><select id="pCard">${DB.cards.map(c=>`<option value="${c.id}" ${p.cardId===c.id?'selected':''}>${esc(c.name)}</option>`).join('')}</select></div>
       <div class="row3">
         <div class="field"><label>Valor total</label><input id="pTotal" type="number" step="0.01" value="${p.total??''}" oninput="pPreview()"></div>
         <div class="field"><label>Nº de parcelas</label><input id="pN" type="number" min="1" max="99" value="${p.n||1}" oninput="pPreview()"></div>
@@ -763,8 +946,8 @@ function renderInvestimentos(){
   const assetRows = DB.assets.length ? DB.assets.map(a=>{
     const cost=a.qty*a.avg, market=a.qty*(a.price||a.avg), pl=market-cost, pct=cost?pl/cost*100:0;
     return `<tr>
-      <td><b>${a.ticker}</b><div class="hint">${a.name||''}</div></td>
-      <td><span class="pill n">${a.klass||''}</span></td>
+      <td><b>${esc(a.ticker)}</b><div class="hint">${esc(a.name||'')}</div></td>
+      <td><span class="pill n">${esc(a.klass||'')}</span></td>
       <td>${curTag(a.cur)}</td>
       <td class="t-right t-mono">${(a.qty||0).toLocaleString('pt-BR',{maximumFractionDigits:4})}</td>
       <td class="t-right t-mono">${money(a.avg,a.cur)}</td>
@@ -779,7 +962,7 @@ function renderInvestimentos(){
     const a=DB.assets.find(x=>x.id===dv.assetId);
     return `<tr>
       <td>${fmtDate(dv.date)}</td>
-      <td><b>${a?a.ticker:'—'}</b></td>
+      <td><b>${a?esc(a.ticker):'—'}</b></td>
       <td>${curTag(dv.cur)}</td>
       <td class="t-right t-mono pos">${money(dv.amount,dv.cur)}</td>
       <td>${dv.reinvested?`<span class="pill p">reinvestido ${dv.reQty?('+'+dv.reQty+' cotas'):''}</span>`:'<span class="pill g">em caixa</span>'}</td>
@@ -834,7 +1017,7 @@ function editAsset(id){
   openModal(`
     <div class="modal-head"><h3>${id?'Editar':'Novo'} ativo</h3><button class="icon-btn" onclick="closeModal()">✕</button></div>
     <div class="modal-body">
-      <div class="row2"><div class="field"><label>Ticker</label><input id="aTicker" value="${a.ticker||''}" placeholder="ITSA4, AAPL..."></div><div class="field"><label>Nome</label><input id="aName" value="${a.name||''}"></div></div>
+      <div class="row2"><div class="field"><label>Ticker</label><input id="aTicker" value="${esc(a.ticker||'')}" placeholder="ITSA4, AAPL..."></div><div class="field"><label>Nome</label><input id="aName" value="${esc(a.name||'')}"></div></div>
       <div class="row3">
         <div class="field"><label>Classe</label><select id="aKlass">${['Ação','FII','Stock','ETF','REIT','Renda Fixa','Cripto','Outro'].map(k=>`<option ${a.klass===k?'selected':''}>${k}</option>`).join('')}</select></div>
         <div class="field"><label>Moeda</label>${curSelect('aCur',a.cur)}</div>
@@ -865,7 +1048,7 @@ function editDiv(id){
   openModal(`
     <div class="modal-head"><h3>${id?'Editar':'Novo'} provento</h3><button class="icon-btn" onclick="closeModal()">✕</button></div>
     <div class="modal-body">
-      <div class="field"><label>Ativo</label><select id="dvAsset" onchange="dvSync()">${DB.assets.map(a=>`<option value="${a.id}" ${dv.assetId===a.id?'selected':''}>${a.ticker} — ${a.name||''}</option>`).join('')}</select></div>
+      <div class="field"><label>Ativo</label><select id="dvAsset" onchange="dvSync()">${DB.assets.map(a=>`<option value="${a.id}" ${dv.assetId===a.id?'selected':''}>${esc(a.ticker)} — ${esc(a.name||'')}</option>`).join('')}</select></div>
       <div class="row3">
         <div class="field"><label>Valor recebido</label><input id="dvAmt" type="number" step="0.01" value="${dv.amount??''}"></div>
         <div class="field"><label>Moeda</label>${curSelect('dvCur',dv.cur)}</div>
@@ -920,14 +1103,15 @@ function renderConfig(){
         <input type="file" id="importFile" accept="application/json" style="display:none" onchange="importData(event)">
         <button class="btn danger" onclick="resetData()">Recomeçar do zero</button>
       </div>
-      <div class="hint" style="margin-top:12px">Criado em ${fmtDate(DB.settings.created)}. ${DB.tx.length} lançamentos · ${DB.subs.length} assinaturas · ${DB.assets.length} ativos · ${DB.purchases.length} compras parceladas.</div>
+      <div class="hint" style="margin-top:12px">Criado em ${fmtDate(DB.settings.created)}. ${DB.tx.length} lançamentos · ${DB.subs.length} assinaturas · ${DB.assets.length} ativos · ${DB.purchases.length} compras parceladas · ${(DB.budgets||[]).length} metas.</div>
     </div>
 
     <div class="section card">
       <div class="section-head"><h2>Como funciona</h2></div>
       <ul class="hint" style="line-height:1.9;margin:0;padding-left:18px">
         <li><b>Painel:</b> resumo do mês por moeda, projeção de parcelas, alertas de cobrança e compromisso anual.</li>
-        <li><b>Lançamentos:</b> entradas e saídas avulsas. Mesada, salário e assinaturas ficam em Recorrentes.</li>
+        <li><b>Lançamentos:</b> entradas e saídas avulsas, com busca e filtros por tipo e categoria.</li>
+        <li><b>Orçamento:</b> defina um limite de gasto por categoria e acompanhe o progresso do mês (com alerta de estouro).</li>
         <li><b>Recorrentes:</b> rendas fixas (entram todo mês) e assinaturas (com custo mensal e anualizado).</li>
         <li><b>Cartões:</b> ao lançar uma compra em Nx, as parcelas futuras são criadas e projetadas automaticamente.</li>
         <li><b>Investimentos:</b> carteira por ativo, proventos, reinvestimento (atualiza preço médio) e evolução patrimonial.</li>
@@ -960,6 +1144,8 @@ function curSelect(id,sel){ return `<select id="${id}">${DB.settings.currencies.
    ============================================================ */
 DB = load() || seed();
 if(!DB.settings) DB = seed();
+// Migrações para bancos antigos
+if(!DB.budgets) DB.budgets = [];
 save();
 render();
 </script>
