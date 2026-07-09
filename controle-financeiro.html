@@ -123,6 +123,7 @@
       <button data-view="recorrentes"><span class="ic">↻</span><span class="txt">Recorrentes</span></button>
       <button data-view="cartoes"><span class="ic">▭</span><span class="txt">Cartões & Parcelas</span></button>
       <button data-view="investimentos"><span class="ic">◆</span><span class="txt">Investimentos</span></button>
+      <button data-view="recap"><span class="ic">▦</span><span class="txt">Recap anual</span></button>
       <button data-view="config"><span class="ic">⚙</span><span class="txt">Configurações</span></button>
     </nav>
     <div class="side-foot txt">Dados salvos neste navegador.<br>Faça backup em Configurações.</div>
@@ -202,10 +203,10 @@ function seed(){
       {id:uid(), name:'iCloud',        amount:0.99,  cur:'USD', freq:'mensal',     next:d(2),  active:true},
       {id:uid(), name:'Amazon Prime',  amount:119,   cur:'BRL', freq:'anual',      next:d(28), active:true},
     ],
-    // CARTÕES
+    // CARTÕES (closeDay = dia que a fatura fecha; dueDay = dia de vencimento)
     cards:[
-      {id:'card1', name:'Nubank',    cur:'BRL', limit:5000},
-      {id:'card2', name:'Inter',     cur:'BRL', limit:3000},
+      {id:'card1', name:'XP',           cur:'BRL', limit:8000, closeDay:3,  dueDay:10},
+      {id:'card2', name:'Mercado Pago', cur:'BRL', limit:5000, closeDay:12, dueDay:20},
     ],
     // COMPRAS PARCELADAS (geram parcelas)
     purchases:[
@@ -233,6 +234,8 @@ function seed(){
       {id:uid(), cat:'Transporte',  amount:400, cur:'BRL'},
       {id:uid(), cat:'Lazer',       amount:300, cur:'BRL'},
     ],
+    // PARCELAS PAGAS: mapa "purchaseId:idx" -> true
+    paidInst:{},
   };
 }
 
@@ -360,6 +363,74 @@ function budgetStatus(ref){
   }).sort((a,b)=> b.pct-a.pct);
 }
 
+/* ---- Faturas / parcelas pagas ---- */
+function instKey(i){ return `${i.purchaseId}:${i.idx}`; }
+function isInstPaid(i){ return !!(DB.paidInst && DB.paidInst[instKey(i)]); }
+
+// Dias até o próximo fechamento da fatura, a partir do dia de fechamento
+function nextCloseDays(closeDay){
+  if(!closeDay) return null;
+  const n=new Date(); n.setHours(0,0,0,0);
+  let d=new Date(n.getFullYear(), n.getMonth(), closeDay);
+  if(d < n) d=new Date(n.getFullYear(), n.getMonth()+1, closeDay);
+  return Math.round((d-n)/86400000);
+}
+
+// Todas as faturas (uma por cartão + mês com parcelas) -> lista ordenada por mês
+function allFaturas(){
+  const list=[];
+  DB.cards.forEach(card=>{
+    const insts = allInstallments().filter(i=>i.cardId===card.id);
+    const groups={};
+    insts.forEach(i=>{ const k=i.due.slice(0,7); (groups[k]=groups[k]||[]).push(i); });
+    Object.keys(groups).forEach(k=>{
+      const g=groups[k], ref=new Date(k+'-01T00:00:00');
+      const paid=g.filter(isInstPaid).length;
+      list.push({ cardId:card.id, cardName:card.name, cur:card.cur, closeDay:card.closeDay, dueDay:card.dueDay,
+        key:k, ref, insts:g, count:g.length, paid, total:g.reduce((s,i)=>s+i.amount,0),
+        status: paid===g.length ? 'paga' : paid>0 ? 'parcial' : 'aberta' });
+    });
+  });
+  return list.sort((a,b)=> a.key.localeCompare(b.key) || a.cardName.localeCompare(b.cardName));
+}
+
+/* ---- Agregação anual (Recap) ---- */
+// Anos com dados (inclui projeção futura de parcelas/assinaturas)
+function dataYears(){
+  const ys=new Set([new Date().getFullYear()]);
+  DB.tx.forEach(t=> t.date && ys.add(+t.date.slice(0,4)));
+  DB.dividends.forEach(d=> d.date && ys.add(+d.date.slice(0,4)));
+  DB.assets.forEach(a=> a.since && ys.add(+a.since.slice(0,4)));
+  allInstallments().forEach(i=> ys.add(+i.due.slice(0,4)));
+  DB.subs.forEach(s=> s.next && ys.add(+s.next.slice(0,4)));
+  return [...ys].sort((a,b)=>a-b);
+}
+// Totais do ano por moeda (soma dos meses)
+function annualTotals(year){
+  const res={};
+  for(let m=0;m<12;m++){
+    const t=monthTotals(new Date(year,m,1));
+    Object.keys(t).forEach(c=>{ res[c]=res[c]||{in:0,out:0}; res[c].in+=t[c].in; res[c].out+=t[c].out; });
+  }
+  return res;
+}
+// Séries mensais (entradas/saídas) do ano, para uma moeda
+function annualMonthly(year, cur){
+  const inA=[], outA=[];
+  for(let m=0;m<12;m++){ const t=monthTotals(new Date(year,m,1))[cur]||{in:0,out:0}; inA.push(t.in); outA.push(t.out); }
+  return {inA,outA};
+}
+// Gasto por categoria no ano, para uma moeda
+function annualCategory(year, cur){
+  const map={};
+  for(let m=0;m<12;m++){ const s=categorySpending(new Date(year,m,1),cur); Object.entries(s).forEach(([k,v])=> map[k]=(map[k]||0)+v); }
+  return map;
+}
+// Proventos do ano por moeda
+function annualDividends(year){
+  const m={}; DB.dividends.forEach(dv=>{ if(dv.date && dv.date.slice(0,4)===String(year)) m[dv.cur]=(m[dv.cur]||0)+dv.amount; }); return m;
+}
+
 // Evolução patrimonial (custo) mês a mês, por moeda — baseada em datas de aquisição + reinvestimentos
 function patrimonyEvolution(currency){
   // pega o mês mais antigo entre ativos e reinvestimentos
@@ -425,6 +496,7 @@ function render(){
   if(VIEW==='recorrentes') return renderRecorrentes();
   if(VIEW==='cartoes') return renderCartoes();
   if(VIEW==='investimentos') return renderInvestimentos();
+  if(VIEW==='recap') return renderRecap();
   if(VIEW==='config') return renderConfig();
 }
 
@@ -814,17 +886,20 @@ function renderCartoes(){
 
   const cardCards = DB.cards.map(c=>{
     const insts = allInstallments().filter(i=>i.cardId===c.id);
-    // total em aberto = parcelas com vencimento >= hoje
-    const openAmt = insts.filter(i=> i.due >= todayISO().slice(0,7)+'-01').reduce((s,i)=>s+i.amount,0);
+    // em aberto = parcelas ainda não marcadas como pagas
+    const openAmt = insts.filter(i=> !isInstPaid(i)).reduce((s,i)=>s+i.amount,0);
     const thisMonth = insts.filter(i=>inMonth(i.due,new Date())).reduce((s,i)=>s+i.amount,0);
     const usePct = c.limit? Math.min(100, Math.round(openAmt/c.limit*100)) : 0;
+    const cd = nextCloseDays(c.closeDay);
+    const closeInfo = c.closeDay ? `<div class="hint" style="margin-top:6px">Fecha dia <b>${c.closeDay}</b>${c.dueDay?` · vence dia <b>${c.dueDay}</b>`:''} ${cd!=null?`<span class="pill ${cd<=3?'a':'n'}">fecha em ${cd}d</span>`:''}</div>` : '';
     return `<div class="card">
       <div style="display:flex;justify-content:space-between;align-items:start">
         <div><h3>${esc(c.name)}</h3><div class="hint">${curTag(c.cur)} · limite ${money(c.limit,c.cur)}</div></div>
         <div><button class="icon-btn" onclick="editCard('${c.id}')">✎</button><button class="icon-btn" onclick="delCard('${c.id}')">🗑</button></div>
       </div>
       <div style="margin-top:14px" class="kpi"><div class="label">Parcelas deste mês</div><div class="val sm">${money(thisMonth,c.cur)}</div></div>
-      <div class="hint" style="margin-top:8px">Comprometido futuro: <b>${money(openAmt,c.cur)}</b></div>
+      ${closeInfo}
+      <div class="hint" style="margin-top:8px">Em aberto (não pago): <b>${money(openAmt,c.cur)}</b></div>
       <div class="bar" style="margin-top:6px"><i style="width:${usePct}%;background:${usePct>80?'var(--red)':usePct>50?'var(--amber)':'var(--brand)'}"></i></div>
       <div class="hint" style="margin-top:4px">${usePct}% do limite comprometido</div>
     </div>`;
@@ -833,7 +908,7 @@ function renderCartoes(){
   const purRows = DB.purchases.length ? DB.purchases.map(p=>{
     const card = DB.cards.find(c=>c.id===p.cardId);
     const insts = installmentsOf(p);
-    const paid = insts.filter(i=> i.due < todayISO().slice(0,7)+'-01').length;
+    const paid = insts.filter(isInstPaid).length;
     return `<tr>
       <td>${esc(p.desc)}</td>
       <td>${card?esc(card.name):'—'}</td>
@@ -845,12 +920,39 @@ function renderCartoes(){
     </tr>`;
   }).join('') : `<tr><td colspan="7" class="empty">Nenhuma compra parcelada. Clique em “Nova compra parcelada”.</td></tr>`;
 
+  // Faturas (por cartão + mês)
+  const nowKey = monthKey(new Date());
+  let faturas = allFaturas();
+  if(FAT_HIDE_PAID) faturas = faturas.filter(f=> f.status!=='paga');
+  const statusPill = {paga:'<span class="pill g">paga</span>', parcial:'<span class="pill a">parcial</span>', aberta:'<span class="pill n">em aberto</span>'};
+  const fatRows = faturas.length ? faturas.map(f=>`<tr style="${f.status==='paga'?'opacity:.6':''}">
+      <td><b>${esc(f.cardName)}</b></td>
+      <td style="text-transform:capitalize">${MONTHS[f.ref.getMonth()]}/${String(f.ref.getFullYear()).slice(2)}${f.key===nowKey?' <span class="pill b">atual</span>':''}</td>
+      <td>${f.closeDay?`dia ${f.closeDay}`:'—'}</td>
+      <td>${f.dueDay?`dia ${f.dueDay}`:'—'}</td>
+      <td class="t-right t-mono">${money(f.total,f.cur)}</td>
+      <td class="t-right">${f.paid}/${f.count}</td>
+      <td>${statusPill[f.status]}</td>
+      <td class="t-right" style="white-space:nowrap">
+        <button class="btn sm" onclick="openFatura('${f.cardId}','${f.key}')">Detalhes</button>
+        <button class="btn sm ${f.status==='paga'?'':'primary'}" onclick="togglePaidFatura('${f.cardId}','${f.key}')">${f.status==='paga'?'Reabrir':'Marcar paga'}</button>
+      </td>
+    </tr>`).join('') : `<tr><td colspan="8" class="empty">Nenhuma fatura ${FAT_HIDE_PAID?'em aberto':''}. As faturas aparecem quando há compras parceladas.</td></tr>`;
+
   main.innerHTML = `
     <div class="topbar"><div><h1>Cartões & Parcelas</h1><div class="sub">Vários cartões, parcelamento automático e projeção futura</div></div>
       <div style="display:flex;gap:10px"><button class="btn" onclick="editCard()">＋ Cartão</button><button class="btn primary" onclick="editPur()">＋ Nova compra parcelada</button></div>
     </div>
 
     <div class="grid g-auto">${cardCards}</div>
+
+    <div class="section card">
+      <div class="section-head"><h2>Faturas</h2>
+        <label style="display:flex;gap:7px;align-items:center;font-size:13px;color:var(--muted)"><input type="checkbox" ${FAT_HIDE_PAID?'checked':''} onchange="FAT_HIDE_PAID=this.checked; render()"> Ocultar pagas</label>
+      </div>
+      <table><thead><tr><th>Cartão</th><th>Mês</th><th>Fecha</th><th>Vence</th><th class="t-right">Total</th><th class="t-right">Pagas</th><th>Status</th><th></th></tr></thead><tbody>${fatRows}</tbody></table>
+      <div class="hint" style="margin-top:10px">Clique em <b>Detalhes</b> para marcar parcelas individuais, ou <b>Marcar paga</b> para quitar a fatura inteira.</div>
+    </div>
 
     <div class="section card">
       <div class="section-head"><h2>Compras parceladas</h2></div>
@@ -876,19 +978,59 @@ function drawProjChart(proj, curs){
     datasets:curs.map(c=>({label:symbol(c),data:proj.map(r=>r.byCur[c]||0),backgroundColor:colors[c]||'#94a3b8',borderRadius:6,maxBarThickness:34}))},
     options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{position:'top'}},scales:{x:{stacked:false,grid:{display:false}},y:{beginAtZero:true,ticks:{callback:v=>v}}}}});
 }
+let FAT_HIDE_PAID = false;
+function togglePaidFatura(cardId, key){
+  const insts = allInstallments().filter(i=> i.cardId===cardId && i.due.slice(0,7)===key);
+  const allPaid = insts.length && insts.every(isInstPaid);
+  insts.forEach(i=>{ DB.paidInst[instKey(i)] = !allPaid; });
+  save();
+  const wasOpen = overlay.classList.contains('open');
+  render();
+  if(wasOpen) openFatura(cardId, key);
+  toast(allPaid ? 'Fatura reaberta.' : 'Fatura marcada como paga.');
+}
+function toggleInstMark(cardId, key, k){ DB.paidInst[k] = !DB.paidInst[k]; save(); render(); openFatura(cardId, key); }
+function openFatura(cardId, key){
+  const card = DB.cards.find(c=>c.id===cardId); if(!card) return;
+  const insts = allInstallments().filter(i=> i.cardId===cardId && i.due.slice(0,7)===key).sort((a,b)=> (a.desc||'').localeCompare(b.desc||''));
+  const ref = new Date(key+'-01T00:00:00');
+  const total = insts.reduce((s,i)=>s+i.amount,0);
+  const paidTotal = insts.filter(isInstPaid).reduce((s,i)=>s+i.amount,0);
+  const allPaid = insts.length && insts.every(isInstPaid);
+  const rows = insts.map(i=>{ const k=instKey(i), p=isInstPaid(i);
+    return `<label style="display:flex;align-items:center;gap:11px;padding:10px 2px;border-bottom:1px solid var(--line)">
+      <input type="checkbox" ${p?'checked':''} onchange="toggleInstMark('${cardId}','${key}','${k}')">
+      <span style="flex:1">${esc(i.desc)} <span class="hint">parcela ${i.idx}/${i.of}</span></span>
+      <span class="t-mono ${p?'muted':''}" style="${p?'text-decoration:line-through':''}">${money(i.amount,i.cur)}</span>
+    </label>`;
+  }).join('') || '<div class="empty">Sem parcelas nesta fatura.</div>';
+  openModal(`
+    <div class="modal-head"><h3>Fatura ${esc(card.name)} · <span style="text-transform:capitalize">${MONTHS[ref.getMonth()]} ${ref.getFullYear()}</span></h3><button class="icon-btn" onclick="closeModal()">✕</button></div>
+    <div class="modal-body">
+      <div class="hint">Total ${money(total,card.cur)} · pago ${money(paidTotal,card.cur)}${card.closeDay?` · fecha dia ${card.closeDay}`:''}${card.dueDay?` · vence dia ${card.dueDay}`:''}</div>
+      <div style="max-height:340px;overflow:auto">${rows}</div>
+    </div>
+    <div class="modal-foot">
+      <button class="btn" onclick="togglePaidFatura('${cardId}','${key}')">${allPaid?'Reabrir fatura':'Marcar fatura inteira como paga'}</button>
+      <button class="btn primary" onclick="closeModal()">Concluir</button>
+    </div>
+  `);
+}
 function editCard(id){
   const c = id? DB.cards.find(x=>x.id===id) : {cur:DB.settings.baseCurrency, limit:0};
   openModal(`
     <div class="modal-head"><h3>${id?'Editar':'Novo'} cartão</h3><button class="icon-btn" onclick="closeModal()">✕</button></div>
     <div class="modal-body">
-      <div class="field"><label>Nome</label><input id="cName" value="${esc(c.name||'')}" placeholder="Nubank, Inter..."></div>
+      <div class="field"><label>Nome</label><input id="cName" value="${esc(c.name||'')}" placeholder="XP, Mercado Pago..."></div>
       <div class="row2"><div class="field"><label>Moeda</label>${curSelect('cCur',c.cur)}</div><div class="field"><label>Limite</label><input id="cLimit" type="number" step="0.01" value="${c.limit||''}"></div></div>
+      <div class="row2"><div class="field"><label>Fatura fecha dia</label><input id="cClose" type="number" min="1" max="31" value="${c.closeDay??''}" placeholder="ex: 3"></div><div class="field"><label>Vence dia</label><input id="cDue" type="number" min="1" max="31" value="${c.dueDay??''}" placeholder="ex: 10"></div></div>
+      <div class="hint">O dia de fechamento aparece nas faturas e nos alertas (“fecha em N dias”).</div>
     </div>
     <div class="modal-foot">${id?`<button class="btn danger" onclick="delCard('${id}')">Excluir</button>`:''}<button class="btn" onclick="closeModal()">Cancelar</button><button class="btn primary" onclick="saveCard('${id||''}')">Salvar</button></div>
   `);
 }
 function saveCard(id){
-  const o={name:val('cName'),cur:val('cCur'),limit:+val('cLimit')||0};
+  const o={name:val('cName'),cur:val('cCur'),limit:+val('cLimit')||0, closeDay:+val('cClose')||null, dueDay:+val('cDue')||null};
   if(!o.name){toast('Dê um nome ao cartão.');return;}
   if(id) Object.assign(DB.cards.find(x=>x.id===id),o); else { o.id='card_'+uid(); DB.cards.push(o); }
   save(); closeModal(); render(); toast('Cartão salvo.');
@@ -1079,6 +1221,109 @@ function saveDiv(id){
 }
 function delDiv(id){ DB.dividends=DB.dividends.filter(x=>x.id!==id); save(); closeModal(); render(); toast('Provento excluído.'); }
 
+/* ---------- RECAP ANUAL ---------- */
+let RECAP_YEAR = new Date().getFullYear();
+function renderRecap(){
+  const years = dataYears();
+  if(!years.includes(RECAP_YEAR)) RECAP_YEAR = years[years.length-1] || new Date().getFullYear();
+  const baseCur = DB.settings.baseCurrency;
+  const totals = annualTotals(RECAP_YEAR);
+  const curs = Object.keys(totals).length ? Object.keys(totals) : [baseCur];
+
+  // KPIs por moeda
+  const kpis = curs.map(c=>{
+    const t=totals[c]||{in:0,out:0}; const bal=t.in-t.out;
+    return `<div class="card kpi">
+      <div class="label">Saldo do ano ${curTag(c)}</div>
+      <div class="val ${bal>=0?'pos':'neg'}">${money(bal,c)}</div>
+      <div class="foot"><span class="pos">▲ ${money(t.in,c)}</span> &nbsp;·&nbsp; <span class="neg">▼ ${money(t.out,c)}</span></div>
+    </div>`;
+  }).join('');
+
+  // Melhor / pior mês (moeda principal)
+  const mm = annualMonthly(RECAP_YEAR, baseCur);
+  const nets = mm.inA.map((v,i)=> v-mm.outA[i]);
+  const withData = nets.map((n,i)=>({i,n,has:mm.inA[i]||mm.outA[i]})).filter(x=>x.has);
+  let bestWorst='';
+  if(withData.length){
+    const best=withData.reduce((a,b)=> b.n>a.n?b:a);
+    const worst=withData.reduce((a,b)=> b.n<a.n?b:a);
+    bestWorst=`<div class="chip-row" style="margin-top:12px">
+      <span class="pill g">Melhor mês: ${MONTHS[best.i]} (${money(best.n,baseCur)})</span>
+      <span class="pill r">Pior mês: ${MONTHS[worst.i]} (${money(worst.n,baseCur)})</span>
+    </div>`;
+  }
+
+  // Categorias do ano (moeda principal)
+  const cat = annualCategory(RECAP_YEAR, baseCur);
+  const catPairs = Object.entries(cat).sort((a,b)=>b[1]-a[1]);
+  const catTotal = catPairs.reduce((s,[,v])=>s+v,0);
+  const catRows = catPairs.length ? catPairs.map(([k,v],i)=>`<tr>
+      <td><span class="dotc" style="background:${catColor(k,i)}"></span>${esc(k)}</td>
+      <td class="t-right t-mono">${money(v,baseCur)}</td>
+      <td class="t-right hint">${catTotal?Math.round(v/catTotal*100):0}%</td>
+    </tr>`).join('') : `<tr><td colspan="3" class="empty">Sem gastos no ano.</td></tr>`;
+
+  // Proventos do ano
+  const divs = annualDividends(RECAP_YEAR);
+  const divChips = Object.keys(divs).length ? Object.keys(divs).map(c=>`<span class="pill p">Proventos ${c}: ${money(divs[c],c)}</span>`).join('') : '<span class="hint">Nenhum provento no ano.</span>';
+
+  const yearSeg = years.map(y=>`<button class="${y===RECAP_YEAR?'on':''}" onclick="setRecapYear(${y})">${y}</button>`).join('');
+
+  main.innerHTML = `
+    <div class="topbar">
+      <div><h1>Recap anual</h1><div class="sub">Resumo consolidado do ano — entradas, saídas, categorias e proventos</div></div>
+      <div class="seg" style="flex-wrap:wrap">${yearSeg}</div>
+    </div>
+
+    <div class="grid g-auto">${kpis}</div>
+    ${bestWorst}
+
+    <div class="section card">
+      <div class="section-head"><h2>Entradas × Saídas por mês</h2><span class="sub-note">${RECAP_YEAR} · ${baseCur}</span></div>
+      <div style="height:280px"><canvas id="recapBars"></canvas></div>
+    </div>
+
+    <div class="two-col section">
+      <div class="card">
+        <div class="section-head"><h2>Gastos por categoria no ano</h2><span class="sub-note">${baseCur}</span></div>
+        ${catTotal ? `<div style="display:flex;gap:18px;align-items:center;flex-wrap:wrap">
+          <div style="width:180px;height:180px;flex-shrink:0"><canvas id="recapDonut"></canvas></div>
+          <div style="flex:1;min-width:180px"><table><tbody>${catRows}</tbody></table></div>
+        </div>` : '<div class="empty">Sem gastos no ano.</div>'}
+      </div>
+      <div class="card">
+        <div class="section-head"><h2>Proventos & investimentos</h2></div>
+        <div class="chip-row">${divChips}</div>
+        <div class="hint" style="margin-top:14px">O recap soma lançamentos avulsos, rendas fixas, assinaturas, parcelas de cartão e proventos de cada mês do ano.</div>
+      </div>
+    </div>
+  `;
+  drawRecapBars(mm);
+  if(catTotal) drawRecapDonut(catPairs);
+}
+function setRecapYear(y){ RECAP_YEAR=y; render(); }
+let _recapBars, _recapDonut;
+function drawRecapBars(mm){
+  if(typeof Chart==='undefined') return;
+  const ctx=document.getElementById('recapBars'); if(!ctx) return;
+  if(_recapBars) _recapBars.destroy();
+  _recapBars=new Chart(ctx,{type:'bar',data:{labels:MONTHS.map(m=>m.slice(0,3)),
+    datasets:[
+      {label:'Entradas',data:mm.inA,backgroundColor:'#16a34a',borderRadius:5,maxBarThickness:26},
+      {label:'Saídas',data:mm.outA,backgroundColor:'#dc2626',borderRadius:5,maxBarThickness:26}
+    ]},
+    options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{position:'top'}},scales:{x:{grid:{display:false}},y:{beginAtZero:true}}}});
+}
+function drawRecapDonut(pairs){
+  if(typeof Chart==='undefined') return;
+  const ctx=document.getElementById('recapDonut'); if(!ctx) return;
+  if(_recapDonut) _recapDonut.destroy();
+  _recapDonut=new Chart(ctx,{type:'doughnut',
+    data:{labels:pairs.map(p=>p[0]),datasets:[{data:pairs.map(p=>p[1]),backgroundColor:pairs.map((p,i)=>catColor(p[0],i)),borderWidth:2,borderColor:'#fff'}]},
+    options:{responsive:true,maintainAspectRatio:false,cutout:'62%',plugins:{legend:{display:false}}}});
+}
+
 /* ---------- CONFIGURAÇÕES ---------- */
 function renderConfig(){
   main.innerHTML = `
@@ -1113,8 +1358,9 @@ function renderConfig(){
         <li><b>Lançamentos:</b> entradas e saídas avulsas, com busca e filtros por tipo e categoria.</li>
         <li><b>Orçamento:</b> defina um limite de gasto por categoria e acompanhe o progresso do mês (com alerta de estouro).</li>
         <li><b>Recorrentes:</b> rendas fixas (entram todo mês) e assinaturas (com custo mensal e anualizado).</li>
-        <li><b>Cartões:</b> ao lançar uma compra em Nx, as parcelas futuras são criadas e projetadas automaticamente.</li>
+        <li><b>Cartões:</b> ao lançar uma compra em Nx, as parcelas futuras são criadas e projetadas. Cadastre o dia de fechamento/vencimento e marque faturas ou parcelas como pagas.</li>
         <li><b>Investimentos:</b> carteira por ativo, proventos, reinvestimento (atualiza preço médio) e evolução patrimonial.</li>
+        <li><b>Recap anual:</b> resumo consolidado por ano (2025, 2026, 2027...) com entradas × saídas por mês, categorias e proventos.</li>
       </ul>
     </div>
   `;
@@ -1146,6 +1392,13 @@ DB = load() || seed();
 if(!DB.settings) DB = seed();
 // Migrações para bancos antigos
 if(!DB.budgets) DB.budgets = [];
+if(!DB.paidInst) DB.paidInst = {};
+DB.cards.forEach(c=>{
+  if(c.closeDay==null){
+    if(/^xp\b|xp/i.test(c.name)) c.closeDay=3;
+    else if(/mercado\s*pago/i.test(c.name)) c.closeDay=12;
+  }
+});
 save();
 render();
 </script>
