@@ -1,0 +1,967 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Meu Controle Financeiro</title>
+<style>
+  :root{
+    --bg:#f5f7fa; --card:#ffffff; --ink:#1f2937; --muted:#6b7280;
+    --line:#e5e7eb; --brand:#2563eb; --brand-soft:#eff6ff;
+    --green:#16a34a; --green-soft:#ecfdf5; --red:#dc2626; --red-soft:#fef2f2;
+    --amber:#d97706; --amber-soft:#fffbeb; --purple:#7c3aed; --purple-soft:#f5f3ff;
+    --radius:14px; --shadow:0 1px 3px rgba(16,24,40,.06),0 1px 2px rgba(16,24,40,.04);
+  }
+  *{box-sizing:border-box}
+  body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;background:var(--bg);color:var(--ink);font-size:15px;line-height:1.45}
+  h1,h2,h3{margin:0}
+  a{color:var(--brand)}
+  button{font-family:inherit;cursor:pointer}
+  .app{display:flex;min-height:100vh}
+  /* Sidebar */
+  .side{width:230px;background:var(--card);border-right:1px solid var(--line);padding:20px 14px;position:sticky;top:0;height:100vh;display:flex;flex-direction:column;gap:6px}
+  .brand{display:flex;align-items:center;gap:10px;padding:6px 10px 16px;font-weight:800;font-size:17px}
+  .brand .dot{width:26px;height:26px;border-radius:8px;background:linear-gradient(135deg,var(--brand),#60a5fa);display:inline-block}
+  .nav{display:flex;flex-direction:column;gap:4px}
+  .nav button{display:flex;align-items:center;gap:11px;width:100%;text-align:left;background:none;border:0;padding:10px 12px;border-radius:10px;color:var(--muted);font-size:14.5px;font-weight:600}
+  .nav button:hover{background:var(--bg)}
+  .nav button.active{background:var(--brand-soft);color:var(--brand)}
+  .nav .ic{width:20px;text-align:center}
+  .side-foot{margin-top:auto;font-size:12px;color:var(--muted);padding:10px}
+  /* Main */
+  .main{flex:1;padding:26px 34px;max-width:1280px}
+  .topbar{display:flex;justify-content:space-between;align-items:center;margin-bottom:22px;gap:16px;flex-wrap:wrap}
+  .topbar h1{font-size:22px}
+  .topbar .sub{color:var(--muted);font-size:13.5px;margin-top:3px}
+  .month-nav{display:flex;align-items:center;gap:8px;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:4px}
+  .month-nav button{border:0;background:none;padding:6px 10px;border-radius:8px;font-size:16px;color:var(--muted)}
+  .month-nav button:hover{background:var(--bg)}
+  .month-nav .lbl{font-weight:700;min-width:120px;text-align:center;text-transform:capitalize}
+  /* Cards */
+  .grid{display:grid;gap:16px}
+  .g-auto{grid-template-columns:repeat(auto-fit,minmax(215px,1fr))}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);padding:18px 20px}
+  .kpi .label{font-size:12.5px;color:var(--muted);font-weight:600;text-transform:uppercase;letter-spacing:.03em}
+  .kpi .val{font-size:24px;font-weight:800;margin-top:8px}
+  .kpi .val.sm{font-size:19px}
+  .kpi .foot{font-size:12.5px;color:var(--muted);margin-top:6px}
+  .pos{color:var(--green)} .neg{color:var(--red)}
+  .pill{display:inline-block;padding:2px 9px;border-radius:999px;font-size:11.5px;font-weight:700}
+  .pill.g{background:var(--green-soft);color:var(--green)}
+  .pill.r{background:var(--red-soft);color:var(--red)}
+  .pill.a{background:var(--amber-soft);color:var(--amber)}
+  .pill.b{background:var(--brand-soft);color:var(--brand)}
+  .pill.p{background:var(--purple-soft);color:var(--purple)}
+  .pill.n{background:var(--bg);color:var(--muted)}
+  /* Section */
+  .section{margin-top:24px}
+  .section-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;gap:12px;flex-wrap:wrap}
+  .section-head h2{font-size:16.5px}
+  /* Table */
+  table{width:100%;border-collapse:collapse}
+  th{ text-align:left;font-size:11.5px;text-transform:uppercase;letter-spacing:.03em;color:var(--muted);font-weight:700;padding:10px 12px;border-bottom:1px solid var(--line)}
+  td{padding:11px 12px;border-bottom:1px solid var(--line);font-size:14px;vertical-align:middle}
+  tr:last-child td{border-bottom:0}
+  tbody tr:hover{background:#fafbfc}
+  .t-right{text-align:right}
+  .t-mono{font-variant-numeric:tabular-nums}
+  .empty{text-align:center;color:var(--muted);padding:34px 12px;font-size:14px}
+  /* Buttons */
+  .btn{border:1px solid var(--line);background:var(--card);color:var(--ink);padding:9px 14px;border-radius:10px;font-weight:600;font-size:14px;display:inline-flex;align-items:center;gap:7px}
+  .btn:hover{background:var(--bg)}
+  .btn.primary{background:var(--brand);border-color:var(--brand);color:#fff}
+  .btn.primary:hover{background:#1d4ed8}
+  .btn.ghost{border-color:transparent;background:transparent;color:var(--muted)}
+  .btn.ghost:hover{background:var(--bg)}
+  .btn.sm{padding:6px 10px;font-size:12.5px}
+  .btn.danger{color:var(--red);border-color:var(--line)}
+  .btn.danger:hover{background:var(--red-soft)}
+  .icon-btn{border:0;background:none;color:var(--muted);padding:5px 7px;border-radius:7px;font-size:14px}
+  .icon-btn:hover{background:var(--bg);color:var(--ink)}
+  /* Modal */
+  .overlay{position:fixed;inset:0;background:rgba(17,24,39,.45);display:none;align-items:flex-start;justify-content:center;padding:40px 16px;z-index:50;overflow:auto}
+  .overlay.open{display:flex}
+  .modal{background:var(--card);border-radius:16px;width:100%;max-width:520px;box-shadow:0 20px 40px rgba(0,0,0,.2);animation:pop .15s ease}
+  @keyframes pop{from{transform:translateY(8px);opacity:.6}to{transform:none;opacity:1}}
+  .modal-head{display:flex;justify-content:space-between;align-items:center;padding:18px 22px;border-bottom:1px solid var(--line)}
+  .modal-head h3{font-size:16.5px}
+  .modal-body{padding:20px 22px;display:grid;gap:14px}
+  .modal-foot{padding:14px 22px;border-top:1px solid var(--line);display:flex;justify-content:flex-end;gap:10px}
+  .field{display:flex;flex-direction:column;gap:6px}
+  .field label{font-size:12.5px;font-weight:600;color:var(--muted)}
+  .field input,.field select,.field textarea{padding:10px 12px;border:1px solid var(--line);border-radius:10px;font-size:14px;font-family:inherit;background:#fff;color:var(--ink)}
+  .field input:focus,.field select:focus,.field textarea:focus{outline:2px solid var(--brand-soft);border-color:var(--brand)}
+  .row2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+  .row3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px}
+  .hint{font-size:12px;color:var(--muted)}
+  .seg{display:inline-flex;background:var(--bg);border-radius:10px;padding:3px;gap:3px}
+  .seg button{border:0;background:none;padding:7px 14px;border-radius:8px;font-weight:600;font-size:13.5px;color:var(--muted)}
+  .seg button.on{background:var(--card);color:var(--ink);box-shadow:var(--shadow)}
+  .chip-row{display:flex;gap:8px;flex-wrap:wrap}
+  .bar{height:8px;background:var(--bg);border-radius:999px;overflow:hidden}
+  .bar > i{display:block;height:100%;background:var(--brand)}
+  .toast{position:fixed;bottom:22px;left:50%;transform:translateX(-50%);background:#111827;color:#fff;padding:11px 18px;border-radius:10px;font-size:13.5px;box-shadow:0 8px 20px rgba(0,0,0,.25);opacity:0;pointer-events:none;transition:opacity .2s,transform .2s;z-index:100}
+  .toast.show{opacity:1;transform:translateX(-50%) translateY(-4px)}
+  .two-col{display:grid;grid-template-columns:1.4fr 1fr;gap:16px}
+  @media(max-width:900px){.two-col{grid-template-columns:1fr}.side{width:64px}.side .txt{display:none}.brand span{display:none}.main{padding:18px}}
+  canvas{max-width:100%}
+  .legend{display:flex;gap:14px;flex-wrap:wrap;font-size:12.5px;color:var(--muted);margin-top:10px}
+  .legend i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:5px;vertical-align:middle}
+  .sub-note{font-size:12px;color:var(--muted);margin-top:2px}
+</style>
+</head>
+<body>
+<div class="app">
+  <aside class="side">
+    <div class="brand"><span class="dot"></span><span>Meu Financeiro</span></div>
+    <nav class="nav" id="nav">
+      <button data-view="painel" class="active"><span class="ic">▤</span><span class="txt">Painel</span></button>
+      <button data-view="lancamentos"><span class="ic">↹</span><span class="txt">Lançamentos</span></button>
+      <button data-view="recorrentes"><span class="ic">↻</span><span class="txt">Recorrentes</span></button>
+      <button data-view="cartoes"><span class="ic">▭</span><span class="txt">Cartões & Parcelas</span></button>
+      <button data-view="investimentos"><span class="ic">◆</span><span class="txt">Investimentos</span></button>
+      <button data-view="config"><span class="ic">⚙</span><span class="txt">Configurações</span></button>
+    </nav>
+    <div class="side-foot txt">Dados salvos neste navegador.<br>Faça backup em Configurações.</div>
+  </aside>
+
+  <main class="main" id="main"></main>
+</div>
+
+<div class="overlay" id="overlay"><div class="modal" id="modal"></div></div>
+<div class="toast" id="toast"></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<script>
+/* ============================================================
+   MEU CONTROLE FINANCEIRO — app pessoal, arquivo único.
+   Dados no localStorage + backup exportar/importar (JSON).
+   ============================================================ */
+
+const STORE_KEY = 'meu_financeiro_v1';
+const uid = () => Math.random().toString(36).slice(2,9);
+const todayISO = () => new Date().toISOString().slice(0,10);
+
+/* ---------- Estado ---------- */
+let DB = null;
+let VIEW = 'painel';
+let CUR = new Date(); CUR.setDate(1); // mês em foco (dia 1)
+
+const MONTHS = ['janeiro','fevereiro','março','abril','maio','junho','julho','agosto','setembro','outubro','novembro','dezembro'];
+
+/* ---------- Moeda ---------- */
+function money(v, cur){
+  const c = cur || DB.settings.baseCurrency;
+  const map = {BRL:{loc:'pt-BR',cur:'BRL'}, USD:{loc:'en-US',cur:'USD'}, EUR:{loc:'de-DE',cur:'EUR'}};
+  const m = map[c] || map.BRL;
+  try{ return new Intl.NumberFormat(m.loc,{style:'currency',currency:m.cur}).format(v||0); }
+  catch(e){ return (c+' '+(v||0).toFixed(2)); }
+}
+function symbol(c){ return ({BRL:'R$',USD:'US$',EUR:'€'})[c] || c; }
+
+/* ---------- Persistência ---------- */
+function save(){ try{ localStorage.setItem(STORE_KEY, JSON.stringify(DB)); }catch(e){ console.warn(e);} }
+function load(){
+  try{ const raw = localStorage.getItem(STORE_KEY); if(raw) return JSON.parse(raw); }catch(e){}
+  return null;
+}
+
+/* ---------- Dados de exemplo ---------- */
+function seed(){
+  const y = new Date().getFullYear();
+  const m = String(new Date().getMonth()+1).padStart(2,'0');
+  const d = (day)=> `${y}-${m}-${String(day).padStart(2,'0')}`;
+  return {
+    settings:{ currencies:['BRL','USD'], baseCurrency:'BRL', created: todayISO() },
+    // ENTRADAS / SAÍDAS avulsas
+    tx:[
+      {id:uid(), date:d(3),  type:'saida',  desc:'Mercado do mês',      cat:'Alimentação', amount:640,  cur:'BRL'},
+      {id:uid(), date:d(5),  type:'saida',  desc:'Combustível',         cat:'Transporte',  amount:210,  cur:'BRL'},
+      {id:uid(), date:d(7),  type:'entrada',desc:'Freela design',       cat:'Renda extra', amount:800,  cur:'BRL'},
+      {id:uid(), date:d(9),  type:'saida',  desc:'Jantar amigos',       cat:'Lazer',       amount:120,  cur:'BRL'},
+      {id:uid(), date:d(12), type:'saida',  desc:'Livro (Amazon US)',   cat:'Educação',    amount:18,   cur:'USD'},
+    ],
+    // RENDAS RECORRENTES (mesada, salário...)
+    income:[
+      {id:uid(), desc:'Mesada',  amount:1500, cur:'BRL', day:5,  active:true},
+      {id:uid(), desc:'Salário', amount:3200, cur:'BRL', day:5,  active:true},
+    ],
+    // ASSINATURAS
+    subs:[
+      {id:uid(), name:'Netflix',       amount:44.90, cur:'BRL', freq:'mensal',     next:d(15), active:true},
+      {id:uid(), name:'Spotify',       amount:21.90, cur:'BRL', freq:'mensal',     next:d(20), active:true},
+      {id:uid(), name:'iCloud',        amount:0.99,  cur:'USD', freq:'mensal',     next:d(2),  active:true},
+      {id:uid(), name:'Amazon Prime',  amount:119,   cur:'BRL', freq:'anual',      next:d(28), active:true},
+    ],
+    // CARTÕES
+    cards:[
+      {id:'card1', name:'Nubank',    cur:'BRL', limit:5000},
+      {id:'card2', name:'Inter',     cur:'BRL', limit:3000},
+    ],
+    // COMPRAS PARCELADAS (geram parcelas)
+    purchases:[
+      {id:uid(), cardId:'card1', desc:'Celular novo',   total:3600, n:12, start:`${y}-${String(new Date().getMonth()).padStart(2,'0')||'01'}-10`, cur:'BRL'},
+      {id:uid(), cardId:'card2', desc:'Notebook',       total:4800, n:10, start:d(1), cur:'BRL'},
+      {id:uid(), cardId:'card1', desc:'Fone bluetooth',  total:600,  n:6,  start:d(1), cur:'BRL'},
+    ],
+    // CARTEIRA DE INVESTIMENTOS
+    assets:[
+      {id:'a1', ticker:'ITSA4',  name:'Itaúsa',        klass:'Ação',  qty:200, avg:9.20,  price:10.10, cur:'BRL', since:`${y}-01-15`},
+      {id:'a2', ticker:'MXRF11', name:'Maxi Renda',    klass:'FII',   qty:150, avg:9.80,  price:10.30, cur:'BRL', since:`${y}-02-10`},
+      {id:'a3', ticker:'HGLG11', name:'CSHG Logística', klass:'FII',   qty:20,  avg:158.0, price:165.0, cur:'BRL', since:`${y}-03-05`},
+      {id:'a4', ticker:'AAPL',   name:'Apple',         klass:'Stock', qty:5,   avg:180.0, price:210.0, cur:'USD', since:`${y}-01-20`},
+    ],
+    // DIVIDENDOS / PROVENTOS
+    dividends:[
+      {id:uid(), assetId:'a1', date:d(6),  amount:24.0, cur:'BRL', reinvested:false},
+      {id:uid(), assetId:'a2', date:d(8),  amount:15.0, cur:'BRL', reinvested:true,  reQty:1.5, rePrice:10.30},
+      {id:uid(), assetId:'a3', date:d(8),  amount:22.0, cur:'BRL', reinvested:false},
+      {id:uid(), assetId:'a4', date:d(11), amount:1.2,  cur:'USD', reinvested:false},
+    ],
+  };
+}
+
+/* ============================================================
+   CÁLCULOS
+   ============================================================ */
+function inMonth(iso, ref){ return iso && iso.slice(0,7) === ref.toISOString().slice(0,7); }
+function monthKey(ref){ return ref.toISOString().slice(0,7); }
+function addMonths(ref, n){ const d = new Date(ref); d.setMonth(d.getMonth()+n); return d; }
+
+// Fator para anualizar uma assinatura
+function annualFactor(freq){ return ({mensal:12, trimestral:4, semestral:2, anual:1})[freq] ?? 12; }
+function monthlyEquiv(sub){ return sub.amount * annualFactor(sub.freq) / 12; }
+function annualEquiv(sub){ return sub.amount * annualFactor(sub.freq); }
+
+// Parcelas de uma compra: retorna [{idx,total,due(iso),amount}]
+function installmentsOf(p){
+  const per = p.total / p.n;
+  const start = new Date(p.start+'T00:00:00');
+  const arr = [];
+  for(let i=0;i<p.n;i++){
+    const due = new Date(start); due.setMonth(due.getMonth()+i);
+    arr.push({idx:i+1, of:p.n, amount:per, due: due.toISOString().slice(0,10), desc:p.desc, cardId:p.cardId, cur:p.cur, purchaseId:p.id});
+  }
+  return arr;
+}
+function allInstallments(){ return DB.purchases.flatMap(installmentsOf); }
+function installmentsInMonth(ref){ return allInstallments().filter(x=>inMonth(x.due, ref)); }
+
+// Totais por moeda para o mês em foco
+function monthTotals(ref){
+  const res = {}; // cur -> {in,out}
+  const ensure = c => (res[c] = res[c] || {in:0,out:0});
+  // avulsos
+  DB.tx.forEach(t=>{ if(inMonth(t.date,ref)){ ensure(t.cur); if(t.type==='entrada') res[t.cur].in+=t.amount; else res[t.cur].out+=t.amount; }});
+  // rendas recorrentes (todo mês)
+  DB.income.forEach(r=>{ if(r.active){ ensure(r.cur); res[r.cur].in += r.amount; }});
+  // assinaturas que caem no mês (mensal sempre; outras conforme mês da próxima cobrança e ciclo)
+  DB.subs.forEach(s=>{ if(!s.active) return; if(subChargesInMonth(s,ref)){ ensure(s.cur); res[s.cur].out += s.amount; }});
+  // parcelas do cartão
+  installmentsInMonth(ref).forEach(p=>{ ensure(p.cur); res[p.cur].out += p.amount; });
+  // dividendos recebidos (entrada) — não reinvestidos contam como caixa; reinvestidos ficam na carteira
+  DB.dividends.forEach(dv=>{ if(inMonth(dv.date,ref) && !dv.reinvested){ ensure(dv.cur); res[dv.cur].in += dv.amount; }});
+  return res;
+}
+
+// Uma assinatura gera cobrança neste mês?
+function subChargesInMonth(s, ref){
+  if(!s.next) return s.freq==='mensal';
+  const start = new Date(s.next+'T00:00:00');
+  const step = annualFactor(s.freq); // cobranças por ano
+  const monthsBetween = ({mensal:1, trimestral:3, semestral:6, anual:12})[s.freq] ?? 1;
+  // diferença de meses entre ref e start
+  const diff = (ref.getFullYear()-start.getFullYear())*12 + (ref.getMonth()-start.getMonth());
+  if(diff < 0) return false;
+  return diff % monthsBetween === 0;
+}
+
+// Próximas cobranças de assinatura (para alertas), nos próximos 45 dias
+function upcomingSubs(days){
+  const now = new Date(); now.setHours(0,0,0,0);
+  const limit = new Date(now); limit.setDate(limit.getDate()+days);
+  const out = [];
+  DB.subs.forEach(s=>{
+    if(!s.active||!s.next) return;
+    let due = new Date(s.next+'T00:00:00');
+    const monthsBetween = ({mensal:1, trimestral:3, semestral:6, anual:12})[s.freq] ?? 1;
+    // avança até a próxima data futura
+    let guard=0;
+    while(due < now && guard<120){ due.setMonth(due.getMonth()+monthsBetween); guard++; }
+    if(due <= limit){ out.push({name:s.name, amount:s.amount, cur:s.cur, due:due.toISOString().slice(0,10), freq:s.freq}); }
+  });
+  return out.sort((a,b)=> a.due.localeCompare(b.due));
+}
+
+// Projeção de parcelas por mês (próximos N meses) por moeda
+function installmentProjection(months){
+  const rows = [];
+  for(let i=0;i<months;i++){
+    const ref = addMonths(new Date(new Date().getFullYear(), new Date().getMonth(), 1), i);
+    const list = installmentsInMonth(ref);
+    const byCur = {};
+    list.forEach(p=> byCur[p.cur]=(byCur[p.cur]||0)+p.amount);
+    rows.push({ref, label:`${MONTHS[ref.getMonth()].slice(0,3)}/${String(ref.getFullYear()).slice(2)}`, byCur, count:list.length});
+  }
+  return rows;
+}
+
+// Carteira: valores por moeda
+function portfolio(){
+  const byCur = {}; // cur -> {cost, market}
+  DB.assets.forEach(a=>{
+    byCur[a.cur] = byCur[a.cur] || {cost:0, market:0, assets:[]};
+    const cost = a.qty*a.avg, market = a.qty*(a.price||a.avg);
+    byCur[a.cur].cost += cost; byCur[a.cur].market += market;
+    byCur[a.cur].assets.push({...a, cost, market, pl: market-cost, plPct: cost? (market-cost)/cost*100:0});
+  });
+  return byCur;
+}
+
+// Proventos do mês por moeda
+function dividendsInMonth(ref){
+  const byCur={};
+  DB.dividends.forEach(dv=>{ if(inMonth(dv.date,ref)){ byCur[dv.cur]=(byCur[dv.cur]||0)+dv.amount; }});
+  return byCur;
+}
+
+// Evolução patrimonial (custo) mês a mês, por moeda — baseada em datas de aquisição + reinvestimentos
+function patrimonyEvolution(currency){
+  // pega o mês mais antigo entre ativos e reinvestimentos
+  const dates = [];
+  DB.assets.filter(a=>a.cur===currency).forEach(a=> a.since && dates.push(a.since));
+  DB.dividends.filter(d=>d.cur===currency&&d.reinvested).forEach(d=> dates.push(d.date));
+  if(!dates.length) return {labels:[],data:[]};
+  dates.sort();
+  const start = new Date(dates[0].slice(0,7)+'-01T00:00:00');
+  const end = new Date(new Date().getFullYear(), new Date().getMonth(), 1);
+  const labels=[], data=[];
+  let ref = new Date(start);
+  while(ref <= end){
+    const key = monthKey(ref);
+    let acc=0;
+    DB.assets.filter(a=>a.cur===currency).forEach(a=>{ if(a.since && a.since.slice(0,7) <= key) acc += a.qty*a.avg; });
+    DB.dividends.filter(d=>d.cur===currency&&d.reinvested).forEach(d=>{ if(d.date.slice(0,7)<=key) acc += (d.reQty||0)*(d.rePrice||0); });
+    labels.push(`${MONTHS[ref.getMonth()].slice(0,3)}/${String(ref.getFullYear()).slice(2)}`);
+    data.push(Math.round(acc*100)/100);
+    ref = addMonths(ref,1);
+  }
+  return {labels, data};
+}
+
+/* ============================================================
+   RENDER — infra
+   ============================================================ */
+const main = document.getElementById('main');
+const overlay = document.getElementById('overlay');
+const modal = document.getElementById('modal');
+
+function toast(msg){ const t=document.getElementById('toast'); t.textContent=msg; t.classList.add('show'); clearTimeout(t._t); t._t=setTimeout(()=>t.classList.remove('show'),2200); }
+function openModal(html){ modal.innerHTML=html; overlay.classList.add('open'); }
+function closeModal(){ overlay.classList.remove('open'); modal.innerHTML=''; }
+overlay.addEventListener('click', e=>{ if(e.target===overlay) closeModal(); });
+
+document.getElementById('nav').addEventListener('click', e=>{
+  const b = e.target.closest('button'); if(!b) return;
+  VIEW = b.dataset.view;
+  document.querySelectorAll('#nav button').forEach(x=>x.classList.toggle('active', x===b));
+  render();
+});
+
+function monthNavHTML(){
+  return `<div class="month-nav">
+    <button onclick="stepMonth(-1)">‹</button>
+    <span class="lbl">${MONTHS[CUR.getMonth()]} ${CUR.getFullYear()}</span>
+    <button onclick="stepMonth(1)">›</button>
+  </div>`;
+}
+function stepMonth(n){ CUR = addMonths(CUR,n); render(); }
+
+function curTag(c){ return `<span class="pill ${c==='BRL'?'b':(c==='USD'?'p':'n')}">${c}</span>`; }
+
+/* ============================================================
+   VIEWS
+   ============================================================ */
+function render(){
+  if(VIEW==='painel') return renderPainel();
+  if(VIEW==='lancamentos') return renderLancamentos();
+  if(VIEW==='recorrentes') return renderRecorrentes();
+  if(VIEW==='cartoes') return renderCartoes();
+  if(VIEW==='investimentos') return renderInvestimentos();
+  if(VIEW==='config') return renderConfig();
+}
+
+/* ---------- PAINEL ---------- */
+function renderPainel(){
+  const totals = monthTotals(CUR);
+  const curs = DB.settings.currencies;
+  const divs = dividendsInMonth(CUR);
+  const subsMonthly = {}, subsAnnual = {};
+  DB.subs.forEach(s=>{ if(s.active){ subsMonthly[s.cur]=(subsMonthly[s.cur]||0)+monthlyEquiv(s); subsAnnual[s.cur]=(subsAnnual[s.cur]||0)+annualEquiv(s); }});
+  const instYear = {}; allInstallments().forEach(p=>{ if(p.due.slice(0,4)===String(CUR.getFullYear())) instYear[p.cur]=(instYear[p.cur]||0)+p.amount; });
+  const pf = portfolio();
+  const alerts = upcomingSubs(30);
+
+  // KPI cards por moeda
+  let kpiCards = curs.map(c=>{
+    const t = totals[c]||{in:0,out:0};
+    const bal = t.in - t.out;
+    return `<div class="card kpi">
+      <div class="label">Saldo do mês ${curTag(c)}</div>
+      <div class="val ${bal>=0?'pos':'neg'}">${money(bal,c)}</div>
+      <div class="foot"><span class="pos">▲ ${money(t.in,c)}</span> &nbsp;·&nbsp; <span class="neg">▼ ${money(t.out,c)}</span></div>
+    </div>`;
+  }).join('');
+
+  // Proventos + carteira
+  let invCards = curs.filter(c=> (pf[c]||divs[c])).map(c=>{
+    const p = pf[c]||{cost:0,market:0};
+    return `<div class="card kpi">
+      <div class="label">Carteira ${curTag(c)}</div>
+      <div class="val sm">${money(p.market,c)}</div>
+      <div class="foot">${p.market-p.cost>=0?'<span class="pos">':'<span class="neg">'}${p.market-p.cost>=0?'+':''}${money(p.market-p.cost,c)}</span> · Proventos mês: ${money(divs[c]||0,c)}</div>
+    </div>`;
+  }).join('');
+
+  // Assinaturas anualizadas
+  let subCards = Object.keys(subsMonthly).map(c=>`<div class="card kpi">
+      <div class="label">Assinaturas ${curTag(c)}</div>
+      <div class="val sm">${money(subsMonthly[c],c)}<span style="font-size:13px;color:var(--muted);font-weight:600">/mês</span></div>
+      <div class="foot">Anualizado: <b>${money(subsAnnual[c],c)}</b>/ano</div>
+    </div>`).join('');
+
+  const alertRows = alerts.length ? alerts.map(a=>`<tr>
+      <td>${a.name}</td><td>${curTag(a.cur)} <span class="pill n">${a.freq}</span></td>
+      <td class="t-right t-mono">${money(a.amount,a.cur)}</td>
+      <td class="t-right">${fmtDate(a.due)} <span class="pill a">${daysUntil(a.due)}d</span></td>
+    </tr>`).join('') : `<tr><td colspan="4" class="empty">Nenhuma cobrança nos próximos 30 dias.</td></tr>`;
+
+  const instProj = installmentProjection(6);
+  const projCols = curs;
+
+  main.innerHTML = `
+    <div class="topbar">
+      <div><h1>Painel</h1><div class="sub">Visão geral de ${MONTHS[CUR.getMonth()]} de ${CUR.getFullYear()}</div></div>
+      ${monthNavHTML()}
+    </div>
+    <div class="grid g-auto">${kpiCards}${invCards}${subCards}</div>
+
+    <div class="two-col section">
+      <div class="card">
+        <div class="section-head"><h2>Projeção de parcelas (6 meses)</h2><button class="btn sm" onclick="go('cartoes')">Ver cartões →</button></div>
+        <table><thead><tr><th>Mês</th>${projCols.map(c=>`<th class="t-right">${c}</th>`).join('')}<th class="t-right">Parcelas</th></tr></thead>
+        <tbody>${instProj.map(r=>`<tr><td>${r.label}</td>${projCols.map(c=>`<td class="t-right t-mono">${r.byCur[c]?money(r.byCur[c],c):'—'}</td>`).join('')}<td class="t-right">${r.count||'—'}</td></tr>`).join('')}</tbody></table>
+      </div>
+      <div class="card">
+        <div class="section-head"><h2>Próximas cobranças</h2></div>
+        <table><thead><tr><th>Assinatura</th><th>Tipo</th><th class="t-right">Valor</th><th class="t-right">Vence</th></tr></thead>
+        <tbody>${alertRows}</tbody></table>
+      </div>
+    </div>
+
+    <div class="section card">
+      <div class="section-head"><h2>Compromisso anual (12 meses)</h2><span class="sub-note">Assinaturas + parcelas do ano</span></div>
+      <div class="grid g-auto">
+        ${curs.map(c=>{
+          const sub = subsAnnual[c]||0, inst = instYear[c]||0;
+          return `<div>
+            <div class="kpi"><div class="label">Total comprometido ${curTag(c)}</div><div class="val sm">${money(sub+inst,c)}<span style="font-size:12px;color:var(--muted)">/ano</span></div></div>
+            <div style="margin-top:10px" class="hint">Assinaturas: <b>${money(sub,c)}</b> · Parcelas: <b>${money(inst,c)}</b></div>
+            <div class="bar" style="margin-top:8px"><i style="width:${sub+inst? Math.round(sub/(sub+inst)*100):0}%"></i></div>
+          </div>`;
+        }).join('')}
+      </div>
+    </div>
+  `;
+}
+function go(v){ VIEW=v; document.querySelectorAll('#nav button').forEach(x=>x.classList.toggle('active', x.dataset.view===v)); render(); }
+function daysUntil(iso){ const d=new Date(iso+'T00:00:00'); const n=new Date(); n.setHours(0,0,0,0); return Math.max(0,Math.round((d-n)/86400000)); }
+function fmtDate(iso){ if(!iso) return '—'; const [y,m,d]=iso.split('-'); return `${d}/${m}/${y.slice(2)}`; }
+
+/* ---------- LANÇAMENTOS ---------- */
+function renderLancamentos(){
+  const list = DB.tx.filter(t=>inMonth(t.date,CUR)).sort((a,b)=>b.date.localeCompare(a.date));
+  const totals = {};
+  list.forEach(t=>{ totals[t.cur]=totals[t.cur]||{in:0,out:0}; if(t.type==='entrada')totals[t.cur].in+=t.amount; else totals[t.cur].out+=t.amount; });
+  const rows = list.length ? list.map(t=>`<tr>
+      <td>${fmtDate(t.date)}</td>
+      <td>${t.desc}</td>
+      <td><span class="pill n">${t.cat||'—'}</span></td>
+      <td>${curTag(t.cur)}</td>
+      <td class="t-right t-mono ${t.type==='entrada'?'pos':'neg'}">${t.type==='entrada'?'+':'−'} ${money(t.amount,t.cur)}</td>
+      <td class="t-right"><button class="icon-btn" onclick="editTx('${t.id}')">✎</button><button class="icon-btn" onclick="delTx('${t.id}')">🗑</button></td>
+    </tr>`).join('') : `<tr><td colspan="6" class="empty">Sem lançamentos avulsos neste mês. Clique em “Novo lançamento”.</td></tr>`;
+
+  main.innerHTML = `
+    <div class="topbar">
+      <div><h1>Lançamentos</h1><div class="sub">Entradas e saídas avulsas do mês</div></div>
+      <div style="display:flex;gap:10px;align-items:center">${monthNavHTML()}<button class="btn primary" onclick="editTx()">＋ Novo lançamento</button></div>
+    </div>
+    <div class="grid g-auto" style="margin-bottom:16px">
+      ${Object.keys(totals).map(c=>`<div class="card kpi"><div class="label">Resultado avulso ${curTag(c)}</div><div class="val sm ${totals[c].in-totals[c].out>=0?'pos':'neg'}">${money(totals[c].in-totals[c].out,c)}</div><div class="foot"><span class="pos">+${money(totals[c].in,c)}</span> · <span class="neg">−${money(totals[c].out,c)}</span></div></div>`).join('') || ''}
+    </div>
+    <div class="card"><table>
+      <thead><tr><th>Data</th><th>Descrição</th><th>Categoria</th><th>Moeda</th><th class="t-right">Valor</th><th></th></tr></thead>
+      <tbody>${rows}</tbody></table></div>
+    <div class="hint" style="margin-top:12px">Dica: mesada, salário e assinaturas ficam em <b>Recorrentes</b> — não precisa lançar aqui todo mês.</div>
+  `;
+}
+function editTx(id){
+  const t = id ? DB.tx.find(x=>x.id===id) : {type:'saida', date: todayISO(), cur:DB.settings.baseCurrency};
+  openModal(`
+    <div class="modal-head"><h3>${id?'Editar':'Novo'} lançamento</h3><button class="icon-btn" onclick="closeModal()">✕</button></div>
+    <div class="modal-body">
+      <div class="seg" id="txType">
+        <button class="${t.type==='entrada'?'on':''}" data-v="entrada" onclick="segPick(this)">Entrada</button>
+        <button class="${t.type!=='entrada'?'on':''}" data-v="saida" onclick="segPick(this)">Saída</button>
+      </div>
+      <div class="field"><label>Descrição</label><input id="txDesc" value="${t.desc||''}" placeholder="Ex: Mercado, Uber, Freela..."></div>
+      <div class="row3">
+        <div class="field"><label>Valor</label><input id="txAmt" type="number" step="0.01" value="${t.amount??''}"></div>
+        <div class="field"><label>Moeda</label>${curSelect('txCur',t.cur)}</div>
+        <div class="field"><label>Data</label><input id="txDate" type="date" value="${t.date||todayISO()}"></div>
+      </div>
+      <div class="field"><label>Categoria</label><input id="txCat" list="catList" value="${t.cat||''}" placeholder="Alimentação, Transporte...">
+        <datalist id="catList">${['Alimentação','Transporte','Moradia','Lazer','Saúde','Educação','Renda extra','Assinaturas','Outros'].map(c=>`<option value="${c}">`).join('')}</datalist>
+      </div>
+    </div>
+    <div class="modal-foot">${id?`<button class="btn danger" onclick="delTx('${id}')">Excluir</button>`:''}<button class="btn" onclick="closeModal()">Cancelar</button><button class="btn primary" onclick="saveTx('${id||''}')">Salvar</button></div>
+  `);
+}
+function segPick(b){ b.parentElement.querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===b)); }
+function saveTx(id){
+  const type = document.querySelector('#txType .on').dataset.v;
+  const o = { type, desc:val('txDesc'), amount:+val('txAmt'), cur:val('txCur'), date:val('txDate'), cat:val('txCat') };
+  if(!o.desc||!o.amount){ toast('Preencha descrição e valor.'); return; }
+  if(id){ Object.assign(DB.tx.find(x=>x.id===id), o); } else { o.id=uid(); DB.tx.push(o); }
+  save(); closeModal(); render(); toast('Lançamento salvo.');
+}
+function delTx(id){ DB.tx = DB.tx.filter(x=>x.id!==id); save(); closeModal(); render(); toast('Lançamento excluído.'); }
+
+/* ---------- RECORRENTES ---------- */
+function renderRecorrentes(){
+  const incRows = DB.income.length ? DB.income.map(r=>`<tr>
+      <td>${r.desc}</td><td>${curTag(r.cur)}</td><td>dia ${r.day||'—'}</td>
+      <td class="t-right t-mono pos">${money(r.amount,r.cur)}</td>
+      <td>${r.active?'<span class="pill g">ativo</span>':'<span class="pill n">pausado</span>'}</td>
+      <td class="t-right"><button class="icon-btn" onclick="editInc('${r.id}')">✎</button><button class="icon-btn" onclick="delInc('${r.id}')">🗑</button></td>
+    </tr>`).join('') : `<tr><td colspan="6" class="empty">Cadastre sua mesada, salário e outras rendas fixas.</td></tr>`;
+
+  const subRows = DB.subs.length ? DB.subs.map(s=>`<tr>
+      <td>${s.name}</td><td>${curTag(s.cur)} <span class="pill n">${s.freq}</span></td>
+      <td class="t-right t-mono">${money(s.amount,s.cur)}</td>
+      <td class="t-right t-mono">${money(monthlyEquiv(s),s.cur)}</td>
+      <td class="t-right t-mono"><b>${money(annualEquiv(s),s.cur)}</b></td>
+      <td>${fmtDate(s.next)}</td>
+      <td>${s.active?'<span class="pill g">ativa</span>':'<span class="pill n">pausada</span>'}</td>
+      <td class="t-right"><button class="icon-btn" onclick="editSub('${s.id}')">✎</button><button class="icon-btn" onclick="delSub('${s.id}')">🗑</button></td>
+    </tr>`).join('') : `<tr><td colspan="8" class="empty">Cadastre Netflix, Spotify, iCloud e etc.</td></tr>`;
+
+  const subAnnual = {}; DB.subs.forEach(s=>{ if(s.active) subAnnual[s.cur]=(subAnnual[s.cur]||0)+annualEquiv(s); });
+
+  main.innerHTML = `
+    <div class="topbar"><div><h1>Recorrentes</h1><div class="sub">Rendas fixas e assinaturas — entram/saem automaticamente todo mês</div></div></div>
+
+    <div class="section card">
+      <div class="section-head"><h2>Rendas fixas (mesada, salário...)</h2><button class="btn primary sm" onclick="editInc()">＋ Nova renda</button></div>
+      <table><thead><tr><th>Descrição</th><th>Moeda</th><th>Recebe</th><th class="t-right">Valor/mês</th><th>Status</th><th></th></tr></thead><tbody>${incRows}</tbody></table>
+    </div>
+
+    <div class="section card">
+      <div class="section-head"><h2>Assinaturas</h2><button class="btn primary sm" onclick="editSub()">＋ Nova assinatura</button></div>
+      <table><thead><tr><th>Serviço</th><th>Ciclo</th><th class="t-right">Valor</th><th class="t-right">Equiv./mês</th><th class="t-right">Custo/ano</th><th>Próx. cobrança</th><th>Status</th><th></th></tr></thead><tbody>${subRows}</tbody></table>
+      <div class="chip-row" style="margin-top:14px">${Object.keys(subAnnual).map(c=>`<span class="pill p">Total anual ${c}: ${money(subAnnual[c],c)}</span>`).join('')}</div>
+    </div>
+  `;
+}
+function editInc(id){
+  const r = id ? DB.income.find(x=>x.id===id) : {active:true, cur:DB.settings.baseCurrency, day:5};
+  openModal(`
+    <div class="modal-head"><h3>${id?'Editar':'Nova'} renda fixa</h3><button class="icon-btn" onclick="closeModal()">✕</button></div>
+    <div class="modal-body">
+      <div class="field"><label>Descrição</label><input id="inDesc" value="${r.desc||''}" placeholder="Mesada, Salário..."></div>
+      <div class="row3">
+        <div class="field"><label>Valor</label><input id="inAmt" type="number" step="0.01" value="${r.amount??''}"></div>
+        <div class="field"><label>Moeda</label>${curSelect('inCur',r.cur)}</div>
+        <div class="field"><label>Dia do mês</label><input id="inDay" type="number" min="1" max="31" value="${r.day||5}"></div>
+      </div>
+      <label style="display:flex;gap:8px;align-items:center;font-size:14px"><input type="checkbox" id="inActive" ${r.active!==false?'checked':''}> Ativa (conta como entrada todo mês)</label>
+    </div>
+    <div class="modal-foot">${id?`<button class="btn danger" onclick="delInc('${id}')">Excluir</button>`:''}<button class="btn" onclick="closeModal()">Cancelar</button><button class="btn primary" onclick="saveInc('${id||''}')">Salvar</button></div>
+  `);
+}
+function saveInc(id){
+  const o = {desc:val('inDesc'), amount:+val('inAmt'), cur:val('inCur'), day:+val('inDay'), active:document.getElementById('inActive').checked};
+  if(!o.desc||!o.amount){ toast('Preencha descrição e valor.'); return; }
+  if(id) Object.assign(DB.income.find(x=>x.id===id),o); else { o.id=uid(); DB.income.push(o); }
+  save(); closeModal(); render(); toast('Renda salva.');
+}
+function delInc(id){ DB.income=DB.income.filter(x=>x.id!==id); save(); closeModal(); render(); toast('Renda excluída.'); }
+
+function editSub(id){
+  const s = id ? DB.subs.find(x=>x.id===id) : {active:true, cur:DB.settings.baseCurrency, freq:'mensal', next:todayISO()};
+  openModal(`
+    <div class="modal-head"><h3>${id?'Editar':'Nova'} assinatura</h3><button class="icon-btn" onclick="closeModal()">✕</button></div>
+    <div class="modal-body">
+      <div class="field"><label>Serviço</label><input id="sName" value="${s.name||''}" placeholder="Netflix, Spotify..."></div>
+      <div class="row3">
+        <div class="field"><label>Valor</label><input id="sAmt" type="number" step="0.01" value="${s.amount??''}"></div>
+        <div class="field"><label>Moeda</label>${curSelect('sCur',s.cur)}</div>
+        <div class="field"><label>Ciclo</label><select id="sFreq">${['mensal','trimestral','semestral','anual'].map(f=>`<option ${s.freq===f?'selected':''}>${f}</option>`).join('')}</select></div>
+      </div>
+      <div class="field"><label>Próxima cobrança</label><input id="sNext" type="date" value="${s.next||todayISO()}"></div>
+      <label style="display:flex;gap:8px;align-items:center;font-size:14px"><input type="checkbox" id="sActive" ${s.active!==false?'checked':''}> Ativa</label>
+      <div class="hint">O custo anualizado é calculado automaticamente conforme o ciclo.</div>
+    </div>
+    <div class="modal-foot">${id?`<button class="btn danger" onclick="delSub('${id}')">Excluir</button>`:''}<button class="btn" onclick="closeModal()">Cancelar</button><button class="btn primary" onclick="saveSub('${id||''}')">Salvar</button></div>
+  `);
+}
+function saveSub(id){
+  const o = {name:val('sName'), amount:+val('sAmt'), cur:val('sCur'), freq:val('sFreq'), next:val('sNext'), active:document.getElementById('sActive').checked};
+  if(!o.name||!o.amount){ toast('Preencha serviço e valor.'); return; }
+  if(id) Object.assign(DB.subs.find(x=>x.id===id),o); else { o.id=uid(); DB.subs.push(o); }
+  save(); closeModal(); render(); toast('Assinatura salva.');
+}
+function delSub(id){ DB.subs=DB.subs.filter(x=>x.id!==id); save(); closeModal(); render(); toast('Assinatura excluída.'); }
+
+/* ---------- CARTÕES & PARCELAS ---------- */
+function renderCartoes(){
+  const proj = installmentProjection(12);
+  const curs = DB.settings.currencies;
+
+  const cardCards = DB.cards.map(c=>{
+    const insts = allInstallments().filter(i=>i.cardId===c.id);
+    // total em aberto = parcelas com vencimento >= hoje
+    const openAmt = insts.filter(i=> i.due >= todayISO().slice(0,7)+'-01').reduce((s,i)=>s+i.amount,0);
+    const thisMonth = insts.filter(i=>inMonth(i.due,new Date())).reduce((s,i)=>s+i.amount,0);
+    const usePct = c.limit? Math.min(100, Math.round(openAmt/c.limit*100)) : 0;
+    return `<div class="card">
+      <div style="display:flex;justify-content:space-between;align-items:start">
+        <div><h3>${c.name}</h3><div class="hint">${curTag(c.cur)} · limite ${money(c.limit,c.cur)}</div></div>
+        <div><button class="icon-btn" onclick="editCard('${c.id}')">✎</button><button class="icon-btn" onclick="delCard('${c.id}')">🗑</button></div>
+      </div>
+      <div style="margin-top:14px" class="kpi"><div class="label">Parcelas deste mês</div><div class="val sm">${money(thisMonth,c.cur)}</div></div>
+      <div class="hint" style="margin-top:8px">Comprometido futuro: <b>${money(openAmt,c.cur)}</b></div>
+      <div class="bar" style="margin-top:6px"><i style="width:${usePct}%;background:${usePct>80?'var(--red)':usePct>50?'var(--amber)':'var(--brand)'}"></i></div>
+      <div class="hint" style="margin-top:4px">${usePct}% do limite comprometido</div>
+    </div>`;
+  }).join('') || `<div class="card empty">Nenhum cartão cadastrado.</div>`;
+
+  const purRows = DB.purchases.length ? DB.purchases.map(p=>{
+    const card = DB.cards.find(c=>c.id===p.cardId);
+    const insts = installmentsOf(p);
+    const paid = insts.filter(i=> i.due < todayISO().slice(0,7)+'-01').length;
+    return `<tr>
+      <td>${p.desc}</td>
+      <td>${card?card.name:'—'}</td>
+      <td class="t-right t-mono">${money(p.total,p.cur)}</td>
+      <td class="t-right">${p.n}x de ${money(p.total/p.n,p.cur)}</td>
+      <td>${fmtDate(p.start)}</td>
+      <td><span class="pill ${paid>=p.n?'g':'b'}">${Math.min(paid,p.n)}/${p.n} pagas</span></td>
+      <td class="t-right"><button class="icon-btn" onclick="editPur('${p.id}')">✎</button><button class="icon-btn" onclick="delPur('${p.id}')">🗑</button></td>
+    </tr>`;
+  }).join('') : `<tr><td colspan="7" class="empty">Nenhuma compra parcelada. Clique em “Nova compra parcelada”.</td></tr>`;
+
+  main.innerHTML = `
+    <div class="topbar"><div><h1>Cartões & Parcelas</h1><div class="sub">Vários cartões, parcelamento automático e projeção futura</div></div>
+      <div style="display:flex;gap:10px"><button class="btn" onclick="editCard()">＋ Cartão</button><button class="btn primary" onclick="editPur()">＋ Nova compra parcelada</button></div>
+    </div>
+
+    <div class="grid g-auto">${cardCards}</div>
+
+    <div class="section card">
+      <div class="section-head"><h2>Compras parceladas</h2></div>
+      <table><thead><tr><th>Descrição</th><th>Cartão</th><th class="t-right">Total</th><th class="t-right">Parcelas</th><th>Início</th><th>Progresso</th><th></th></tr></thead><tbody>${purRows}</tbody></table>
+    </div>
+
+    <div class="section card">
+      <div class="section-head"><h2>Projeção de parcelas — próximos 12 meses</h2></div>
+      <div style="height:260px"><canvas id="projChart"></canvas></div>
+      <table style="margin-top:12px"><thead><tr><th>Mês</th>${curs.map(c=>`<th class="t-right">${c}</th>`).join('')}<th class="t-right">Nº parcelas</th></tr></thead>
+      <tbody>${proj.map(r=>`<tr><td>${r.label}</td>${curs.map(c=>`<td class="t-right t-mono">${r.byCur[c]?money(r.byCur[c],c):'—'}</td>`).join('')}<td class="t-right">${r.count||'—'}</td></tr>`).join('')}</tbody></table>
+    </div>
+  `;
+  drawProjChart(proj, curs);
+}
+let _projChart;
+function drawProjChart(proj, curs){
+  if(typeof Chart==='undefined') return;
+  const ctx=document.getElementById('projChart'); if(!ctx) return;
+  if(_projChart) _projChart.destroy();
+  const colors={BRL:'#2563eb',USD:'#7c3aed',EUR:'#16a34a'};
+  _projChart=new Chart(ctx,{type:'bar',data:{labels:proj.map(r=>r.label),
+    datasets:curs.map(c=>({label:symbol(c),data:proj.map(r=>r.byCur[c]||0),backgroundColor:colors[c]||'#94a3b8',borderRadius:6,maxBarThickness:34}))},
+    options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{position:'top'}},scales:{x:{stacked:false,grid:{display:false}},y:{beginAtZero:true,ticks:{callback:v=>v}}}}});
+}
+function editCard(id){
+  const c = id? DB.cards.find(x=>x.id===id) : {cur:DB.settings.baseCurrency, limit:0};
+  openModal(`
+    <div class="modal-head"><h3>${id?'Editar':'Novo'} cartão</h3><button class="icon-btn" onclick="closeModal()">✕</button></div>
+    <div class="modal-body">
+      <div class="field"><label>Nome</label><input id="cName" value="${c.name||''}" placeholder="Nubank, Inter..."></div>
+      <div class="row2"><div class="field"><label>Moeda</label>${curSelect('cCur',c.cur)}</div><div class="field"><label>Limite</label><input id="cLimit" type="number" step="0.01" value="${c.limit||''}"></div></div>
+    </div>
+    <div class="modal-foot">${id?`<button class="btn danger" onclick="delCard('${id}')">Excluir</button>`:''}<button class="btn" onclick="closeModal()">Cancelar</button><button class="btn primary" onclick="saveCard('${id||''}')">Salvar</button></div>
+  `);
+}
+function saveCard(id){
+  const o={name:val('cName'),cur:val('cCur'),limit:+val('cLimit')||0};
+  if(!o.name){toast('Dê um nome ao cartão.');return;}
+  if(id) Object.assign(DB.cards.find(x=>x.id===id),o); else { o.id='card_'+uid(); DB.cards.push(o); }
+  save(); closeModal(); render(); toast('Cartão salvo.');
+}
+function delCard(id){
+  if(DB.purchases.some(p=>p.cardId===id)){ if(!confirm('Este cartão tem compras. Excluir mesmo assim (as compras ficarão sem cartão)?')) return; }
+  DB.cards=DB.cards.filter(x=>x.id!==id); save(); closeModal(); render(); toast('Cartão excluído.');
+}
+function editPur(id){
+  const p = id? DB.purchases.find(x=>x.id===id) : {cur:DB.settings.baseCurrency, n:1, start:todayISO(), cardId:(DB.cards[0]||{}).id};
+  openModal(`
+    <div class="modal-head"><h3>${id?'Editar':'Nova'} compra parcelada</h3><button class="icon-btn" onclick="closeModal()">✕</button></div>
+    <div class="modal-body">
+      <div class="field"><label>Descrição</label><input id="pDesc" value="${p.desc||''}" placeholder="Celular, Notebook..."></div>
+      <div class="field"><label>Cartão</label><select id="pCard">${DB.cards.map(c=>`<option value="${c.id}" ${p.cardId===c.id?'selected':''}>${c.name}</option>`).join('')}</select></div>
+      <div class="row3">
+        <div class="field"><label>Valor total</label><input id="pTotal" type="number" step="0.01" value="${p.total??''}" oninput="pPreview()"></div>
+        <div class="field"><label>Nº de parcelas</label><input id="pN" type="number" min="1" max="99" value="${p.n||1}" oninput="pPreview()"></div>
+        <div class="field"><label>1ª parcela</label><input id="pStart" type="date" value="${p.start||todayISO()}"></div>
+      </div>
+      <div class="field"><label>Moeda</label>${curSelect('pCur',p.cur)}</div>
+      <div class="hint" id="pPrev"></div>
+    </div>
+    <div class="modal-foot">${id?`<button class="btn danger" onclick="delPur('${id}')">Excluir</button>`:''}<button class="btn" onclick="closeModal()">Cancelar</button><button class="btn primary" onclick="savePur('${id||''}')">Salvar</button></div>
+  `);
+  pPreview();
+}
+function pPreview(){
+  const t=+val('pTotal')||0, n=+val('pN')||1, cur=val('pCur');
+  const el=document.getElementById('pPrev'); if(el) el.innerHTML = t? `Gera <b>${n}</b> parcelas de <b>${money(t/n,cur)}</b> (as parcelas futuras entram na projeção automaticamente).`:'';
+}
+function savePur(id){
+  const o={desc:val('pDesc'),cardId:val('pCard'),total:+val('pTotal'),n:+val('pN')||1,start:val('pStart'),cur:val('pCur')};
+  if(!o.desc||!o.total){toast('Preencha descrição e valor total.');return;}
+  if(id) Object.assign(DB.purchases.find(x=>x.id===id),o); else { o.id=uid(); DB.purchases.push(o); }
+  save(); closeModal(); render(); toast('Compra parcelada salva.');
+}
+function delPur(id){ DB.purchases=DB.purchases.filter(x=>x.id!==id); save(); closeModal(); render(); toast('Compra excluída.'); }
+
+/* ---------- INVESTIMENTOS ---------- */
+function renderInvestimentos(){
+  const pf = portfolio();
+  const curs = Object.keys(pf);
+  const divMonth = dividendsInMonth(CUR);
+
+  const summary = curs.map(c=>{
+    const p=pf[c]; const pl=p.market-p.cost; const pct=p.cost?pl/p.cost*100:0;
+    return `<div class="card kpi">
+      <div class="label">Patrimônio ${curTag(c)}</div>
+      <div class="val sm">${money(p.market,c)}</div>
+      <div class="foot ${pl>=0?'pos':'neg'}">${pl>=0?'▲':'▼'} ${money(pl,c)} (${pct.toFixed(1)}%) · custo ${money(p.cost,c)}</div>
+    </div>`;
+  }).join('');
+
+  const assetRows = DB.assets.length ? DB.assets.map(a=>{
+    const cost=a.qty*a.avg, market=a.qty*(a.price||a.avg), pl=market-cost, pct=cost?pl/cost*100:0;
+    return `<tr>
+      <td><b>${a.ticker}</b><div class="hint">${a.name||''}</div></td>
+      <td><span class="pill n">${a.klass||''}</span></td>
+      <td>${curTag(a.cur)}</td>
+      <td class="t-right t-mono">${(a.qty||0).toLocaleString('pt-BR',{maximumFractionDigits:4})}</td>
+      <td class="t-right t-mono">${money(a.avg,a.cur)}</td>
+      <td class="t-right t-mono">${money(a.price||a.avg,a.cur)}</td>
+      <td class="t-right t-mono">${money(market,a.cur)}</td>
+      <td class="t-right t-mono ${pl>=0?'pos':'neg'}">${pl>=0?'+':''}${money(pl,a.cur)}<div class="hint ${pl>=0?'pos':'neg'}">${pct.toFixed(1)}%</div></td>
+      <td class="t-right"><button class="icon-btn" onclick="editAsset('${a.id}')">✎</button><button class="icon-btn" onclick="delAsset('${a.id}')">🗑</button></td>
+    </tr>`;
+  }).join('') : `<tr><td colspan="9" class="empty">Cadastre seus ativos (ações, FIIs, stocks...).</td></tr>`;
+
+  const divList = DB.dividends.slice().sort((a,b)=>b.date.localeCompare(a.date)).map(dv=>{
+    const a=DB.assets.find(x=>x.id===dv.assetId);
+    return `<tr>
+      <td>${fmtDate(dv.date)}</td>
+      <td><b>${a?a.ticker:'—'}</b></td>
+      <td>${curTag(dv.cur)}</td>
+      <td class="t-right t-mono pos">${money(dv.amount,dv.cur)}</td>
+      <td>${dv.reinvested?`<span class="pill p">reinvestido ${dv.reQty?('+'+dv.reQty+' cotas'):''}</span>`:'<span class="pill g">em caixa</span>'}</td>
+      <td class="t-right"><button class="icon-btn" onclick="editDiv('${dv.id}')">✎</button><button class="icon-btn" onclick="delDiv('${dv.id}')">🗑</button></td>
+    </tr>`;
+  }).join('') || `<tr><td colspan="6" class="empty">Nenhum provento lançado ainda.</td></tr>`;
+
+  // total dividendos por moeda (todos)
+  const divTotal={}; DB.dividends.forEach(dv=> divTotal[dv.cur]=(divTotal[dv.cur]||0)+dv.amount);
+
+  main.innerHTML = `
+    <div class="topbar"><div><h1>Investimentos</h1><div class="sub">Carteira, proventos, reinvestimento e evolução patrimonial</div></div>
+      <div style="display:flex;gap:10px"><button class="btn" onclick="editDiv()">＋ Provento</button><button class="btn primary" onclick="editAsset()">＋ Ativo</button></div>
+    </div>
+
+    <div class="grid g-auto">${summary || '<div class="card empty">Sem ativos ainda.</div>'}</div>
+
+    <div class="section card">
+      <div class="section-head"><h2>Evolução patrimonial (custo)</h2>
+        <div class="seg" id="evoCur">${curs.map((c,i)=>`<button class="${i===0?'on':''}" data-c="${c}" onclick="pickEvo(this)">${c}</button>`).join('')||''}</div>
+      </div>
+      <div style="height:260px"><canvas id="evoChart"></canvas></div>
+      <div class="hint" style="margin-top:8px">Soma dos aportes (quantidade × preço médio) e reinvestimentos ao longo do tempo, por data de aquisição.</div>
+    </div>
+
+    <div class="section card">
+      <div class="section-head"><h2>Carteira</h2></div>
+      <table><thead><tr><th>Ativo</th><th>Classe</th><th>Moeda</th><th class="t-right">Qtd</th><th class="t-right">Preço médio</th><th class="t-right">Preço atual</th><th class="t-right">Valor</th><th class="t-right">Resultado</th><th></th></tr></thead><tbody>${assetRows}</tbody></table>
+    </div>
+
+    <div class="section card">
+      <div class="section-head"><h2>Proventos / Dividendos</h2>
+        <div class="chip-row">${Object.keys(divTotal).map(c=>`<span class="pill p">Total ${c}: ${money(divTotal[c],c)}</span>`).join('')} ${Object.keys(divMonth).map(c=>`<span class="pill g">Mês ${c}: ${money(divMonth[c],c)}</span>`).join('')}</div>
+      </div>
+      <table><thead><tr><th>Data</th><th>Ativo</th><th>Moeda</th><th class="t-right">Valor</th><th>Destino</th><th></th></tr></thead><tbody>${divList}</tbody></table>
+    </div>
+  `;
+  if(curs.length) drawEvo(curs[0]);
+}
+let _evoChart;
+function pickEvo(b){ b.parentElement.querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===b)); drawEvo(b.dataset.c); }
+function drawEvo(cur){
+  if(typeof Chart==='undefined') return;
+  const ev=patrimonyEvolution(cur);
+  const ctx=document.getElementById('evoChart'); if(!ctx) return;
+  if(_evoChart) _evoChart.destroy();
+  _evoChart=new Chart(ctx,{type:'line',data:{labels:ev.labels,datasets:[{label:'Patrimônio investido ('+symbol(cur)+')',data:ev.data,borderColor:'#2563eb',backgroundColor:'rgba(37,99,235,.12)',fill:true,tension:.3,pointRadius:3}]},
+    options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false}},scales:{x:{grid:{display:false}},y:{beginAtZero:true}}}});
+}
+function editAsset(id){
+  const a=id?DB.assets.find(x=>x.id===id):{cur:DB.settings.baseCurrency, klass:'Ação', since:todayISO()};
+  openModal(`
+    <div class="modal-head"><h3>${id?'Editar':'Novo'} ativo</h3><button class="icon-btn" onclick="closeModal()">✕</button></div>
+    <div class="modal-body">
+      <div class="row2"><div class="field"><label>Ticker</label><input id="aTicker" value="${a.ticker||''}" placeholder="ITSA4, AAPL..."></div><div class="field"><label>Nome</label><input id="aName" value="${a.name||''}"></div></div>
+      <div class="row3">
+        <div class="field"><label>Classe</label><select id="aKlass">${['Ação','FII','Stock','ETF','REIT','Renda Fixa','Cripto','Outro'].map(k=>`<option ${a.klass===k?'selected':''}>${k}</option>`).join('')}</select></div>
+        <div class="field"><label>Moeda</label>${curSelect('aCur',a.cur)}</div>
+        <div class="field"><label>Aquisição</label><input id="aSince" type="date" value="${a.since||todayISO()}"></div>
+      </div>
+      <div class="row3">
+        <div class="field"><label>Quantidade</label><input id="aQty" type="number" step="0.0001" value="${a.qty??''}"></div>
+        <div class="field"><label>Preço médio</label><input id="aAvg" type="number" step="0.0001" value="${a.avg??''}"></div>
+        <div class="field"><label>Preço atual</label><input id="aPrice" type="number" step="0.0001" value="${a.price??''}"></div>
+      </div>
+    </div>
+    <div class="modal-foot">${id?`<button class="btn danger" onclick="delAsset('${id}')">Excluir</button>`:''}<button class="btn" onclick="closeModal()">Cancelar</button><button class="btn primary" onclick="saveAsset('${id||''}')">Salvar</button></div>
+  `);
+}
+function saveAsset(id){
+  const o={ticker:val('aTicker').toUpperCase(),name:val('aName'),klass:val('aKlass'),cur:val('aCur'),since:val('aSince'),qty:+val('aQty'),avg:+val('aAvg'),price:+val('aPrice')||+val('aAvg')};
+  if(!o.ticker||!o.qty){toast('Preencha ticker e quantidade.');return;}
+  if(id) Object.assign(DB.assets.find(x=>x.id===id),o); else { o.id='a_'+uid(); DB.assets.push(o); }
+  save(); closeModal(); render(); toast('Ativo salvo.');
+}
+function delAsset(id){
+  DB.assets=DB.assets.filter(x=>x.id!==id);
+  DB.dividends=DB.dividends.filter(d=>d.assetId!==id);
+  save(); closeModal(); render(); toast('Ativo excluído.');
+}
+function editDiv(id){
+  const dv=id?DB.dividends.find(x=>x.id===id):{date:todayISO(), cur:DB.settings.baseCurrency, reinvested:false, assetId:(DB.assets[0]||{}).id};
+  openModal(`
+    <div class="modal-head"><h3>${id?'Editar':'Novo'} provento</h3><button class="icon-btn" onclick="closeModal()">✕</button></div>
+    <div class="modal-body">
+      <div class="field"><label>Ativo</label><select id="dvAsset" onchange="dvSync()">${DB.assets.map(a=>`<option value="${a.id}" ${dv.assetId===a.id?'selected':''}>${a.ticker} — ${a.name||''}</option>`).join('')}</select></div>
+      <div class="row3">
+        <div class="field"><label>Valor recebido</label><input id="dvAmt" type="number" step="0.01" value="${dv.amount??''}"></div>
+        <div class="field"><label>Moeda</label>${curSelect('dvCur',dv.cur)}</div>
+        <div class="field"><label>Data</label><input id="dvDate" type="date" value="${dv.date||todayISO()}"></div>
+      </div>
+      <label style="display:flex;gap:8px;align-items:center;font-size:14px"><input type="checkbox" id="dvRe" ${dv.reinvested?'checked':''} onchange="toggleRe()"> Reinvesti este provento (aumenta a posição)</label>
+      <div class="row2" id="reBox" style="display:${dv.reinvested?'grid':'none'}">
+        <div class="field"><label>Cotas/ações compradas</label><input id="dvReQty" type="number" step="0.0001" value="${dv.reQty??''}"></div>
+        <div class="field"><label>Preço da compra</label><input id="dvRePrice" type="number" step="0.0001" value="${dv.rePrice??''}"></div>
+      </div>
+      <div class="hint">Se reinvestido, a quantidade e o preço médio do ativo são atualizados automaticamente.</div>
+    </div>
+    <div class="modal-foot">${id?`<button class="btn danger" onclick="delDiv('${id}')">Excluir</button>`:''}<button class="btn" onclick="closeModal()">Cancelar</button><button class="btn primary" onclick="saveDiv('${id||''}')">Salvar</button></div>
+  `);
+}
+function toggleRe(){ document.getElementById('reBox').style.display = document.getElementById('dvRe').checked?'grid':'none'; }
+function dvSync(){ const a=DB.assets.find(x=>x.id===val('dvAsset')); if(a){ const s=document.getElementById('dvCur'); if(s) s.value=a.cur; const rp=document.getElementById('dvRePrice'); if(rp&&!rp.value) rp.value=a.price||a.avg; } }
+function saveDiv(id){
+  const o={assetId:val('dvAsset'),amount:+val('dvAmt'),cur:val('dvCur'),date:val('dvDate'),reinvested:document.getElementById('dvRe').checked};
+  if(!o.assetId||!o.amount){toast('Escolha o ativo e o valor.');return;}
+  if(o.reinvested){ o.reQty=+val('dvReQty')||0; o.rePrice=+val('dvRePrice')||0;
+    // atualiza posição do ativo
+    const a=DB.assets.find(x=>x.id===o.assetId);
+    if(a && o.reQty>0){ const newQty=a.qty+o.reQty; a.avg=((a.qty*a.avg)+(o.reQty*o.rePrice))/newQty; a.qty=newQty; }
+  }
+  if(id) Object.assign(DB.dividends.find(x=>x.id===id),o); else { o.id=uid(); DB.dividends.push(o); }
+  save(); closeModal(); render(); toast('Provento salvo.');
+}
+function delDiv(id){ DB.dividends=DB.dividends.filter(x=>x.id!==id); save(); closeModal(); render(); toast('Provento excluído.'); }
+
+/* ---------- CONFIGURAÇÕES ---------- */
+function renderConfig(){
+  main.innerHTML = `
+    <div class="topbar"><div><h1>Configurações</h1><div class="sub">Moedas, backup e dados</div></div></div>
+
+    <div class="section card">
+      <div class="section-head"><h2>Moedas</h2></div>
+      <div class="chip-row">${DB.settings.currencies.map(c=>`<span class="pill ${c==='BRL'?'b':c==='USD'?'p':'n'}">${symbol(c)} ${c} ${DB.settings.baseCurrency===c?'· principal':''}</span>`).join('')}</div>
+      <div class="row2" style="margin-top:14px;max-width:520px">
+        <div class="field"><label>Adicionar moeda</label><select id="newCur"><option value="BRL">R$ Real (BRL)</option><option value="USD">US$ Dólar (USD)</option><option value="EUR">€ Euro (EUR)</option></select></div>
+        <div class="field"><label>&nbsp;</label><button class="btn" onclick="addCur()">Adicionar</button></div>
+      </div>
+      <div class="field" style="max-width:260px;margin-top:8px"><label>Moeda principal</label><select id="baseCur" onchange="setBase()">${DB.settings.currencies.map(c=>`<option ${DB.settings.baseCurrency===c?'selected':''}>${c}</option>`).join('')}</select></div>
+    </div>
+
+    <div class="section card">
+      <div class="section-head"><h2>Backup e dados</h2></div>
+      <p class="hint" style="margin-top:0">Seus dados ficam salvos automaticamente neste navegador. Exporte um arquivo para ter backup ou levar para outro computador.</p>
+      <div class="chip-row" style="margin-top:6px">
+        <button class="btn primary" onclick="exportData()">⭳ Exportar backup (.json)</button>
+        <button class="btn" onclick="document.getElementById('importFile').click()">⭱ Importar backup</button>
+        <input type="file" id="importFile" accept="application/json" style="display:none" onchange="importData(event)">
+        <button class="btn danger" onclick="resetData()">Recomeçar do zero</button>
+      </div>
+      <div class="hint" style="margin-top:12px">Criado em ${fmtDate(DB.settings.created)}. ${DB.tx.length} lançamentos · ${DB.subs.length} assinaturas · ${DB.assets.length} ativos · ${DB.purchases.length} compras parceladas.</div>
+    </div>
+
+    <div class="section card">
+      <div class="section-head"><h2>Como funciona</h2></div>
+      <ul class="hint" style="line-height:1.9;margin:0;padding-left:18px">
+        <li><b>Painel:</b> resumo do mês por moeda, projeção de parcelas, alertas de cobrança e compromisso anual.</li>
+        <li><b>Lançamentos:</b> entradas e saídas avulsas. Mesada, salário e assinaturas ficam em Recorrentes.</li>
+        <li><b>Recorrentes:</b> rendas fixas (entram todo mês) e assinaturas (com custo mensal e anualizado).</li>
+        <li><b>Cartões:</b> ao lançar uma compra em Nx, as parcelas futuras são criadas e projetadas automaticamente.</li>
+        <li><b>Investimentos:</b> carteira por ativo, proventos, reinvestimento (atualiza preço médio) e evolução patrimonial.</li>
+      </ul>
+    </div>
+  `;
+}
+function addCur(){ const c=val('newCur'); if(!DB.settings.currencies.includes(c)){ DB.settings.currencies.push(c); save(); render(); toast(c+' adicionada.'); } else toast('Moeda já existe.'); }
+function setBase(){ DB.settings.baseCurrency=val('baseCur'); save(); toast('Moeda principal atualizada.'); }
+function exportData(){
+  const blob=new Blob([JSON.stringify(DB,null,2)],{type:'application/json'});
+  const a=document.createElement('a'); a.href=URL.createObjectURL(blob);
+  a.download='backup-financeiro-'+todayISO()+'.json'; a.click(); URL.revokeObjectURL(a.href);
+  toast('Backup exportado.');
+}
+function importData(e){
+  const f=e.target.files[0]; if(!f) return;
+  const r=new FileReader();
+  r.onload=()=>{ try{ const data=JSON.parse(r.result); if(!data.settings) throw 0; DB=data; save(); render(); toast('Backup importado com sucesso.'); }catch(err){ toast('Arquivo inválido.'); } };
+  r.readAsText(f);
+}
+function resetData(){ if(confirm('Isso apaga TODOS os seus dados e volta aos dados de exemplo. Continuar?')){ DB=seed(); save(); render(); toast('Recomeçado do zero.'); } }
+
+/* ---------- Helpers de form ---------- */
+function val(id){ const e=document.getElementById(id); return e? e.value.trim ? e.value.trim() : e.value : ''; }
+function curSelect(id,sel){ return `<select id="${id}">${DB.settings.currencies.map(c=>`<option ${sel===c?'selected':''}>${c}</option>`).join('')}</select>`; }
+
+/* ============================================================
+   INIT
+   ============================================================ */
+DB = load() || seed();
+if(!DB.settings) DB = seed();
+save();
+render();
+</script>
+</body>
+</html>
