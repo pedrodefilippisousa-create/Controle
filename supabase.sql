@@ -17,3 +17,7 @@ drop policy if exists "dono altera" on public.finance_state;
 create policy "dono lê"     on public.finance_state for select using (auth.uid() = user_id);
 create policy "dono cria"   on public.finance_state for insert with check (auth.uid() = user_id);
 create policy "dono altera" on public.finance_state for update using (auth.uid() = user_id) with check (auth.uid() = user_id);
+
+-- Acesso pela API só para quem está logado; visitante anônimo não enxerga a tabela.
+revoke all on public.finance_state from anon;
+grant select, insert, update on public.finance_state to authenticated;
