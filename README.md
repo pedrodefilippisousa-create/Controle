@@ -20,16 +20,32 @@ botão direito no `index.html` → *Show Preview*.
 
 ## Publicar (para usar no celular)
 
-Como são arquivos estáticos, qualquer hospedagem com HTTPS funciona. Pelo
-GitHub Pages:
+O repositório é privado; o app é publicado pelo **Cloudflare Pages** (grátis,
+HTTPS, aceita repositório privado e republica sozinho a cada push na `main`):
 
-1. Suba esta pasta para o repositório.
-2. *Settings → Pages → Deploy from a branch*, branch `main`, pasta `/ (root)`.
-3. Abra o endereço gerado no celular e use *Compartilhar → Adicionar à Tela de
-   Início* (iPhone) ou *Instalar app* (Android).
+1. Em [dash.cloudflare.com](https://dash.cloudflare.com), *Workers & Pages →
+   Create → Pages → Connect to Git* e autorize só o repositório `Controle`.
+2. Branch `main`, *Framework preset*: **None**, *Build command*: vazio,
+   *Build output directory*: `/`.
+3. Abra o endereço `*.pages.dev` no celular e use *Compartilhar → Adicionar à
+   Tela de Início* (iPhone) ou *Instalar app* (Android).
 
 Ao publicar mudanças, suba o número de `VERSION` em `sw.js` para os aparelhos
 pegarem a versão nova.
+
+## Segurança
+
+- **Onde ficam os dados:** no navegador de cada aparelho e, se a sincronização
+  estiver ligada, na sua tabela do Supabase. O site publicado só tem o código.
+- **Cabeçalhos (`_headers`):** o Cloudflare aplica uma Content-Security-Policy
+  que só permite código do próprio site, fontes do Google e conexões com o
+  Supabase; bloqueia o app dentro de iframes de outros sites e força HTTPS.
+- **Supabase:** cada usuário só lê e grava a própria linha (RLS). Depois de
+  criar a sua conta, desligue novos cadastros em *Authentication → Sign In /
+  Providers → Allow new users to sign up*, para ninguém mais criar conta no seu
+  projeto. Use uma senha que você não usa em outro lugar.
+- **Backup:** exporte o .json em Ajustes de vez em quando; ele tem todos os seus
+  dados, então guarde em lugar privado.
 
 ## Sincronizar entre aparelhos (opcional)
 
