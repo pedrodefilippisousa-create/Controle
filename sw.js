@@ -1,6 +1,6 @@
 // Service worker: guarda o app no aparelho para abrir offline.
 // Ao publicar mudanças, suba o número da versão.
-const VERSION = 'controle-v3';
+const VERSION = 'controle-v4';
 const SHELL = [
   './', 'index.html', 'config.js', 'manifest.webmanifest', 'css/app.css',
   'js/main.js', 'js/ui.js', 'js/store.js', 'js/calc.js', 'js/format.js', 'js/sync.js', 'js/forms.js', 'js/importer.js', 'js/import-form.js',

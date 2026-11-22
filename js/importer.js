@@ -279,8 +279,17 @@ export function guessInvoice(card, rows) {
   return last ? closeKeyFor(card, last) : null;
 }
 
+const guessMethod = (desc, kind) => {
+  const d = norm(desc);
+  if (/\bpix\b/.test(d)) return 'pix';
+  if (/boleto/.test(d) && kind === 'out') return 'boleto';
+  if (/\b(ted|doc)\b|transferencia/.test(d)) return 'transferencia';
+  if (/debito|compra (no )?cartao/.test(d) && kind === 'out') return 'debito';
+  return null;
+};
+
 export function toTransactions(preview, dest, cur) {
   return preview.filter(p => p.on).map(p => dest.kind === 'card'
-    ? { type: 'out', date: p.date, desc: p.desc, amount: p.total, n: p.n, cur, catId: p.catId, cardId: dest.id, accountId: null, closeKey: p.closeKey, fromIdx: p.parcel?.k || 1, importKey: p.importKey, note: p.note === 'Estorno' ? 'Estorno' : '' }
-    : { type: p.kind, date: p.date, desc: p.desc, amount: p.amount, n: 1, cur, catId: p.catId, accountId: dest.id, cardId: null, importKey: p.importKey, note: '' });
+    ? { type: 'out', date: p.date, desc: p.desc, amount: p.total, n: p.n, cur, catId: p.catId, cardId: dest.id, accountId: null, closeKey: p.closeKey, fromIdx: p.parcel?.k || 1, method: 'credito', importKey: p.importKey, note: p.note === 'Estorno' ? 'Estorno' : '' }
+    : { type: p.kind, date: p.date, desc: p.desc, amount: p.amount, n: 1, cur, catId: p.catId, accountId: dest.id, cardId: null, method: guessMethod(p.desc, p.kind), importKey: p.importKey, note: '' });
 }

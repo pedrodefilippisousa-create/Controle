@@ -1,6 +1,6 @@
 import { html, useState, useDB, focusMonth, Money, Dot, Empty, openSheet, Icon, tone } from '../ui.js';
 import { monthEvents, byId } from '../calc.js';
-import { money, monthLabel, dayLabel } from '../format.js';
+import { money, monthLabel, dayLabel, METHOD_LABEL } from '../format.js';
 import { TxForm, RecurringForm, skipOccurrence } from '../forms.js';
 import { ImportForm } from '../import-form.js';
 
@@ -27,7 +27,7 @@ export function Transactions() {
     if (filter === 'rec' && e.src !== 'rec') return false;
     if (filter === 'invoice' && e.src !== 'invoice') return false;
     if (!needle) return true;
-    return (e.desc + ' ' + (cats[e.catId]?.name || '') + ' ' + (e.ref?.note || '')).toLowerCase().includes(needle);
+    return [e.desc, cats[e.catId]?.name, e.ref?.note, METHOD_LABEL[e.ref?.method], accs[e.ref?.accountId]?.name].join(' ').toLowerCase().includes(needle);
   });
 
   const tin = ev.filter(e => e.kind === 'in').reduce((s, e) => s + e.base, 0);
@@ -58,7 +58,7 @@ export function Transactions() {
     </header>
 
     <div class="toolbar">
-      <label class="search">${Icon('search', 18)}<input type="search" placeholder="Buscar por descrição, categoria ou observação" value=${q} onInput=${e => setQ(e.target.value)} aria-label="Buscar" /></label>
+      <label class="search">${Icon('search', 18)}<input type="search" placeholder="Buscar por descrição, categoria, banco ou Pix" value=${q} onInput=${e => setQ(e.target.value)} aria-label="Buscar" /></label>
       <div class="chips scroll" role="radiogroup" aria-label="Filtro">
         ${FILTERS.map(([v, l]) => html`<button role="radio" aria-checked=${filter === v} class=${'chip' + (filter === v ? ' on' : '')} onClick=${() => setFilter(v)}>${l}</button>`)}
       </div>
@@ -73,8 +73,8 @@ export function Transactions() {
         <ul class="tx-list">${g.items.map(e => {
           const cat = cats[e.catId];
           const meta = e.src === 'invoice' ? `${e.inv.items.length} ${e.inv.items.length === 1 ? 'compra' : 'compras'}`
-            : e.src === 'transfer' ? `${accs[e.ref.accountId]?.name || '?'} → ${accs[e.ref.toAccountId]?.name || '?'}`
-            : [cat?.name, e.src === 'rec' ? (e.sub ? 'assinatura' : 'fixo') : null, accs[e.accountId]?.name].filter(Boolean).join(' · ');
+            : e.src === 'transfer' ? [METHOD_LABEL[e.ref.method], `${accs[e.ref.accountId]?.name || '?'} → ${accs[e.ref.toAccountId]?.name || '?'}`].filter(Boolean).join(' · ')
+            : [cat?.name, e.src === 'rec' ? (e.sub ? 'assinatura' : 'fixo') : null, METHOD_LABEL[e.ref?.method], accs[e.accountId]?.name].filter(Boolean).join(' · ');
           return html`<li key=${e.id} class="tx">
             <button class="tx-main" onClick=${() => open(e)}>
               <span class="tx-ico" style=${{ '--c': e.src === 'invoice' ? 'var(--ink-3)' : tone(cat?.color) }}>${Icon(e.src === 'invoice' ? 'card' : e.src === 'rec' ? 'repeat' : e.kind === 'transfer' ? 'swap' : e.kind === 'in' ? 'arrowDown' : 'arrowUp', 16)}</span>

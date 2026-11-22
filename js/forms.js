@@ -2,7 +2,7 @@
 
 import { html, useState, Sheet, Field, AmountInput, Seg, Toggle, Dot, toast, ask, openSheet, Icon, Select, tone } from './ui.js';
 import { getDB, upsert, upsertMany, remove, removeWhere, PALETTE } from './store.js';
-import { today, thisMonth, money, monthLabel, addMonthsKey } from './format.js';
+import { today, thisMonth, money, monthLabel, addMonthsKey, METHODS } from './format.js';
 import { closeKeyFor, dueDateFor, position } from './calc.js';
 
 const db = () => getDB();
@@ -29,13 +29,45 @@ function CategoryPicker({ kind, value, onChange }) {
 
 const FREQS = [[1, 'Mensal'], [3, 'Trimestral'], [6, 'Semestral'], [12, 'Anual']];
 
+const firstSrc = card => {
+  const d = db();
+  return card ? (d.cards[0] ? 'card:' + d.cards[0].id : '') : 'acc:' + (d.accounts[0]?.id || '');
+};
+
+// Forma de pagamento + de qual banco (ou cartão, no crédito) saiu o dinheiro.
+function PayMethod({ kind, method, onChange }) {
+  const options = METHODS[kind];
+  return html`<div class="field"><span class="field-label">${kind === 'in' ? 'Como recebeu' : kind === 'transfer' ? 'Como transferiu' : 'Forma de pagamento'}</span>
+    <div class="chips" role="radiogroup" aria-label="Forma de pagamento">
+      ${options.map(([v, l]) => html`<button type="button" role="radio" aria-checked=${method === v} class=${'chip' + (method === v ? ' on' : '')} onClick=${() => onChange(v)}>${l}</button>`)}
+    </div></div>`;
+}
+
+function BankSelect({ label, method, src, onChange }) {
+  const d = db();
+  const isCard = method === 'credito';
+  const add = () => openSheet(isCard ? CardForm : AccountForm, { onSaved: x => onChange((isCard ? 'card:' : 'acc:') + x.id) });
+  if (isCard && !d.cards.length) return html`<div class="field"><span class="field-label">Cartão</span><button type="button" class="btn" onClick=${add}>${Icon('plus', 16)} Cadastrar cartão</button></div>`;
+  return html`<div class="field"><span class="field-label bank-label">${label || (isCard ? 'Cartão' : method === 'dinheiro' ? 'Carteira ou conta' : 'Banco')}
+      <button type="button" class="link" onClick=${add}>+ ${isCard ? 'Cartão' : 'Banco'}</button></span>
+    <${Select} value=${src} onChange=${e => onChange(e.target.value)}>
+      ${isCard ? d.cards.map(c => html`<option value=${'card:' + c.id}>${c.name}</option>`) : d.accounts.map(a => html`<option value=${'acc:' + a.id}>${a.name}</option>`)}
+    <//></div>`;
+}
+
+// Trocar a forma pode exigir trocar a lista (cartões x bancos).
+const withMethod = (f, method) => {
+  const toCard = method === 'credito', wasCard = (f.src || '').startsWith('card:');
+  return { method, ...(toCard !== wasCard ? { src: firstSrc(toCard) } : {}) };
+};
+
 // ---------- Lançamento ----------
 
 export function TxForm({ close, tx, preset = {} }) {
   const d = db();
   const isNew = !tx;
-  const [f, setF] = useState(() => tx ? { ...tx, src: tx.cardId ? 'card:' + tx.cardId : 'acc:' + (tx.accountId || '') } : {
-    type: preset.type || 'out', amount: 0, desc: '', date: today(), cur: d.settings.base, n: 1,
+  const [f, setF] = useState(() => tx ? { ...tx, method: tx.method || (tx.cardId ? 'credito' : null), src: tx.cardId ? 'card:' + tx.cardId : 'acc:' + (tx.accountId || '') } : {
+    type: preset.type || 'out', amount: 0, desc: '', date: today(), cur: d.settings.base, n: 1, method: preset.cardId ? 'credito' : 'pix',
     catId: null, src: preset.cardId ? 'card:' + preset.cardId : 'acc:' + (d.accounts[0]?.id || ''), toAccountId: d.accounts[1]?.id || '', note: '', fixed: false, freq: 1,
   });
   const set = patch => setF(x => ({ ...x, ...patch }));
@@ -47,17 +79,18 @@ export function TxForm({ close, tx, preset = {} }) {
     if (!f.amount) return toast('Digite o valor.');
     if (f.type === 'transfer' && d.accounts.length < 2) return toast('Cadastre uma segunda conta para transferir.');
     if (f.type === 'transfer' && (!f.toAccountId || srcId === f.toAccountId)) return toast('Escolha contas diferentes.');
+    if (!srcId) return toast(f.method === 'credito' ? 'Cadastre o cartão primeiro.' : 'Escolha o banco.');
     const desc = f.desc.trim() || (f.type === 'transfer' ? 'Transferência' : d.categories.find(c => c.id === f.catId)?.name || (f.type === 'in' ? 'Entrada' : 'Gasto'));
     const catId = f.type === 'transfer' ? null : f.catId || d.categories.find(c => c.kind === f.type)?.id;
     if (isNew && f.fixed && f.type !== 'transfer') {
-      upsert('recurring', { kind: f.type, desc, amount: f.amount, cur: f.cur, catId, freq: f.freq, day: +f.date.slice(8, 10), start: f.date.slice(0, 7), active: true, accountId: onCard ? null : srcId, cardId: onCard ? srcId : null });
+      upsert('recurring', { kind: f.type, desc, amount: f.amount, cur: f.cur, catId, freq: f.freq, day: +f.date.slice(8, 10), start: f.date.slice(0, 7), active: true, method: f.method, accountId: onCard ? null : srcId, cardId: onCard ? srcId : null });
       toast('Fixo criado. Ele entra automaticamente a cada ' + (f.freq === 1 ? 'mês' : f.freq + ' meses') + '.');
       return close();
     }
     const item = {
       id: tx?.id, type: f.type, amount: f.amount, desc, date: f.date, cur: f.cur, catId, note: f.note?.trim() || '',
       accountId: onCard ? null : srcId, cardId: onCard ? srcId : null, n: onCard ? Math.max(1, +f.n || 1) : 1,
-      toAccountId: f.type === 'transfer' ? f.toAccountId : null,
+      toAccountId: f.type === 'transfer' ? f.toAccountId : null, method: onCard ? 'credito' : f.method || null,
       importKey: tx?.importKey,
       // Compra importada mantém a fatura em que veio, salvo se mudar cartão ou data.
       ...(tx?.closeKey && onCard && tx.cardId === srcId && tx.date === f.date ? { closeKey: tx.closeKey, fromIdx: tx.fromIdx } : {}),
@@ -75,19 +108,15 @@ export function TxForm({ close, tx, preset = {} }) {
       <span class="grow"></span>
       <button class="btn" onClick=${close}>Cancelar</button>
       <button class="btn primary" onClick=${save}>Salvar</button>`}>
-    <${Seg} label="Tipo" value=${f.type} onChange=${type => set({ type, catId: null, ...(type !== 'out' && srcKind === 'card' ? { src: 'acc:' + (d.accounts[0]?.id || '') } : {}) })} options=${[['out', 'Gasto'], ['in', 'Entrada'], ['transfer', 'Transferência']]} />
+    <${Seg} label="Tipo" value=${f.type} onChange=${type => set({ type, catId: null, ...(METHODS[type].some(([m]) => m === f.method) ? {} : withMethod(f, 'pix')) })} options=${[['out', 'Gasto'], ['in', 'Entrada'], ['transfer', 'Transferência']]} />
     <${AmountInput} big autofocus value=${f.amount} cur=${f.cur} onInput=${amount => set({ amount })} />
     <${Field} label="Descrição"><input value=${f.desc} placeholder=${f.type === 'in' ? 'Ex.: Freela, venda' : 'Ex.: Almoço, Uber, farmácia'} onInput=${e => set({ desc: e.target.value })} /><//>
     ${f.type !== 'transfer' && html`<${CategoryPicker} kind=${f.type} value=${f.catId} onChange=${catId => set({ catId })} />`}
+    <${PayMethod} kind=${f.type} method=${f.method} onChange=${m => set(withMethod(f, m))} />
     <div class="row2">
-      <${Field} label=${f.type === 'transfer' ? 'De' : f.type === 'in' ? 'Recebido em' : 'Pago com'}>
-        <${Select} value=${f.src} onChange=${e => set({ src: e.target.value })}>
-          <optgroup label="Contas">${d.accounts.map(a => html`<option value=${'acc:' + a.id}>${a.name}</option>`)}</optgroup>
-          ${f.type === 'out' && d.cards.length > 0 && html`<optgroup label="Cartões de crédito">${d.cards.map(c => html`<option value=${'card:' + c.id}>${c.name}</option>`)}</optgroup>`}
-        <//>
-      <//>
+      <${BankSelect} label=${f.type === 'transfer' ? 'Do banco' : f.type === 'in' && f.method !== 'dinheiro' ? 'Recebido no banco' : null} method=${f.method} src=${f.src} onChange=${src => set({ src })} />
       ${f.type === 'transfer'
-        ? html`<${Field} label="Para"><${Select} value=${f.toAccountId} onChange=${e => set({ toAccountId: e.target.value })}>${d.accounts.map(a => html`<option value=${a.id}>${a.name}</option>`)}<//><//>`
+        ? html`<${Field} label="Para o banco"><${Select} value=${f.toAccountId} onChange=${e => set({ toAccountId: e.target.value })}>${d.accounts.map(a => html`<option value=${a.id}>${a.name}</option>`)}<//><//>`
         : html`<${Field} label="Data"><input type="date" value=${f.date} onInput=${e => set({ date: e.target.value })} /><//>`}
     </div>
     ${f.type === 'transfer' && html`<${Field} label="Data"><input type="date" value=${f.date} onInput=${e => set({ date: e.target.value })} /><//>`}
@@ -109,9 +138,9 @@ export function TxForm({ close, tx, preset = {} }) {
 export function RecurringForm({ close, rec, preset = {} }) {
   const d = db();
   const isNew = !rec;
-  const [f, setF] = useState(() => rec ? { ...rec, src: rec.cardId ? 'card:' + rec.cardId : 'acc:' + (rec.accountId || '') } : {
+  const [f, setF] = useState(() => rec ? { ...rec, method: rec.method || (rec.cardId ? 'credito' : null), src: rec.cardId ? 'card:' + rec.cardId : 'acc:' + (rec.accountId || '') } : {
     kind: preset.kind || 'out', desc: '', amount: 0, cur: d.settings.base, catId: null, freq: 1, day: +today().slice(8, 10),
-    start: thisMonth(), end: '', active: true, sub: !!preset.sub, src: 'acc:' + (d.accounts[0]?.id || ''),
+    start: thisMonth(), end: '', active: true, sub: !!preset.sub, method: 'pix', src: 'acc:' + (d.accounts[0]?.id || ''),
   });
   const set = patch => setF(x => ({ ...x, ...patch }));
   const [srcKind, srcId] = f.src.split(':');
@@ -124,7 +153,7 @@ export function RecurringForm({ close, rec, preset = {} }) {
       id: rec?.id, kind: f.kind, desc: f.desc.trim(), amount: f.amount, cur: f.cur, freq: +f.freq, day: Math.min(31, Math.max(1, +f.day || 1)),
       start: f.start, end: f.end || null, active: f.active, sub: f.kind === 'out' && f.sub, skip: rec?.skip || [],
       catId: f.catId || d.categories.find(c => c.kind === f.kind && (f.sub ? c.name === 'Assinaturas' : true))?.id,
-      accountId: onCard ? null : srcId, cardId: onCard ? srcId : null,
+      accountId: onCard ? null : srcId, cardId: onCard ? srcId : null, method: onCard ? 'credito' : f.method || null,
     });
     toast(isNew ? 'Fixo criado' : 'Alterações salvas');
     close();
@@ -136,7 +165,7 @@ export function RecurringForm({ close, rec, preset = {} }) {
       <span class="grow"></span>
       <button class="btn" onClick=${close}>Cancelar</button>
       <button class="btn primary" onClick=${save}>Salvar</button>`}>
-    <${Seg} label="Tipo" value=${f.kind} onChange=${kind => set({ kind, catId: null, ...(kind === 'in' && srcKind === 'card' ? { src: 'acc:' + (d.accounts[0]?.id || '') } : {}) })} options=${[['out', 'Saída fixa'], ['in', 'Renda fixa']]} />
+    <${Seg} label="Tipo" value=${f.kind} onChange=${kind => set({ kind, catId: null, ...(METHODS[kind].some(([m]) => m === f.method) ? {} : withMethod(f, 'pix')) })} options=${[['out', 'Saída fixa'], ['in', 'Renda fixa']]} />
     <${AmountInput} big value=${f.amount} cur=${f.cur} onInput=${amount => set({ amount })} />
     <${Field} label="Nome"><input value=${f.desc} placeholder=${f.kind === 'in' ? 'Ex.: Mesada, Salário, Estágio' : 'Ex.: Aluguel, Netflix, Academia'} onInput=${e => set({ desc: e.target.value })} /><//>
     <${CategoryPicker} kind=${f.kind} value=${f.catId} onChange=${catId => set({ catId })} />
@@ -145,13 +174,9 @@ export function RecurringForm({ close, rec, preset = {} }) {
       <${Field} label="Dia"><input type="number" min="1" max="31" value=${f.day} onInput=${e => set({ day: e.target.value })} /><//>
       <${Field} label="Desde"><input type="month" value=${f.start} onInput=${e => set({ start: e.target.value })} /><//>
     </div>
+    <${PayMethod} kind=${f.kind} method=${f.method} onChange=${m => set(withMethod(f, m))} />
     <div class="row2">
-      <${Field} label=${f.kind === 'in' ? 'Cai em' : 'Pago com'}>
-        <${Select} value=${f.src} onChange=${e => set({ src: e.target.value })}>
-          <optgroup label="Contas">${d.accounts.map(a => html`<option value=${'acc:' + a.id}>${a.name}</option>`)}</optgroup>
-          ${f.kind === 'out' && d.cards.length > 0 && html`<optgroup label="Cartões de crédito">${d.cards.map(c => html`<option value=${'card:' + c.id}>${c.name}</option>`)}</optgroup>`}
-        <//>
-      <//>
+      <${BankSelect} label=${f.kind === 'in' && f.method !== 'dinheiro' ? 'Cai no banco' : null} method=${f.method} src=${f.src} onChange=${src => set({ src })} />
       <${Field} label="Até" hint="Vazio = sem fim"><input type="month" value=${f.end || ''} onInput=${e => set({ end: e.target.value })} /><//>
     </div>
     <${CurSelect} value=${f.cur} onChange=${cur => set({ cur })} />
@@ -163,7 +188,9 @@ export function RecurringForm({ close, rec, preset = {} }) {
 
 // ---------- Contas ----------
 
-export function AccountForm({ close, acc }) {
+const BANK_NAMES = ['Nubank', 'Itaú', 'Bradesco', 'Banco do Brasil', 'Caixa', 'Santander', 'Inter', 'XP', 'Mercado Pago', 'C6', 'PicPay', 'Sicredi'];
+
+export function AccountForm({ close, acc, onSaved }) {
   const d = db();
   const [f, setF] = useState(acc || { name: '', type: 'corrente', cur: d.settings.base, initial: 0 });
   const set = patch => setF(x => ({ ...x, ...patch }));
@@ -180,8 +207,9 @@ export function AccountForm({ close, acc }) {
       ${acc && html`<button class="btn danger-ghost" onClick=${del}>Excluir</button>`}
       <span class="grow"></span>
       <button class="btn" onClick=${close}>Cancelar</button>
-      <button class="btn primary" onClick=${() => { if (!f.name.trim()) return toast('Dê um nome.'); upsert('accounts', { ...f, name: f.name.trim() }); close(); }}>Salvar</button>`}>
-    <${Field} label="Nome"><input value=${f.name} placeholder="Ex.: Itaú, Nubank conta, Carteira" onInput=${e => set({ name: e.target.value })} /><//>
+      <button class="btn primary" onClick=${() => { if (!f.name.trim()) return toast('Dê um nome.'); const saved = upsert('accounts', { ...f, name: f.name.trim() }); onSaved?.(saved); close(); }}>Salvar</button>`}>
+    <${Field} label="Nome do banco"><input value=${f.name} placeholder="Ex.: Nubank, Itaú, Carteira" onInput=${e => set({ name: e.target.value })} /><//>
+    ${!acc && html`<div class="chips">${BANK_NAMES.filter(n => !d.accounts.some(a => a.name === n)).map(n => html`<button type="button" class=${'chip' + (f.name === n ? ' on' : '')} onClick=${() => set({ name: n })}>${n}</button>`)}</div>`}
     <${Field} label="Tipo"><${Select} value=${f.type} onChange=${e => set({ type: e.target.value })}>
       <option value="corrente">Conta corrente</option><option value="poupanca">Poupança / reserva</option><option value="dinheiro">Dinheiro vivo</option><option value="corretora">Saldo em corretora</option><option value="outro">Outra</option>
     <//><//>
@@ -194,7 +222,7 @@ export function AccountForm({ close, acc }) {
 
 const CARD_NAMES = ['XP', 'Mercado Pago', 'Nubank', 'Inter', 'Itaú', 'C6', 'Santander', 'Bradesco'];
 
-export function CardForm({ close, card }) {
+export function CardForm({ close, card, onSaved }) {
   const d = db();
   const [f, setF] = useState(card || { name: '', limit: 0, closeDay: 25, dueDay: 5, cur: d.settings.base, payAccountId: d.accounts[0]?.id, color: PALETTE[(d.cards.length + 1) % PALETTE.length] });
   const set = patch => setF(x => ({ ...x, ...patch }));
@@ -212,7 +240,7 @@ export function CardForm({ close, card }) {
       ${card && html`<button class="btn danger-ghost" onClick=${del}>Excluir</button>`}
       <span class="grow"></span>
       <button class="btn" onClick=${close}>Cancelar</button>
-      <button class="btn primary" onClick=${() => { if (!f.name.trim()) return toast('Dê um nome.'); upsert('cards', { ...f, name: f.name.trim(), closeDay: +f.closeDay, dueDay: +f.dueDay }); close(); }}>Salvar</button>`}>
+      <button class="btn primary" onClick=${() => { if (!f.name.trim()) return toast('Dê um nome.'); const saved = upsert('cards', { ...f, name: f.name.trim(), closeDay: +f.closeDay, dueDay: +f.dueDay }); onSaved?.(saved); close(); }}>Salvar</button>`}>
     <${Field} label="Nome"><input value=${f.name} placeholder="Ex.: XP, Mercado Pago" onInput=${e => set({ name: e.target.value })} /><//>
     ${!card && html`<div class="chips">${CARD_NAMES.filter(n => !d.cards.some(c => c.name === n)).map(n => html`<button type="button" class=${'chip' + (f.name === n ? ' on' : '')} onClick=${() => set({ name: n })}>${n}</button>`)}</div>`}
     <${Field} label="Limite"><${AmountInput} value=${f.limit} cur=${f.cur} onInput=${limit => set({ limit })} /><//>

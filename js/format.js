@@ -100,4 +100,12 @@ export function shortDate(isoDate) {
   return `${d.getDate()} ${MONTHS_SHORT[d.getMonth()]}`;
 }
 
+// Formas de pagamento por tipo de lançamento. Crédito = cartão; as demais saem de um banco (conta).
+export const METHODS = {
+  out: [['pix', 'Pix'], ['debito', 'Débito'], ['credito', 'Crédito'], ['dinheiro', 'Dinheiro'], ['boleto', 'Boleto']],
+  in: [['pix', 'Pix'], ['transferencia', 'Transferência'], ['dinheiro', 'Dinheiro']],
+  transfer: [['pix', 'Pix'], ['transferencia', 'TED/DOC']],
+};
+export const METHOD_LABEL = Object.fromEntries(Object.values(METHODS).flat());
+
 export const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
